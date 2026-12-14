@@ -42,13 +42,15 @@ async function start() {
       for (let i = 1; i <= links.length; i++) {
         const response = await fetch("/qr.svg?table=" + i);
         if (!response.ok) throw Error("Sign in as manager and retry.");
-        const image = await createImageBitmap(await response.blob());
+        const svgUrl = URL.createObjectURL(await response.blob());
+        const image = new Image(); image.src = svgUrl;
+        await image.decode();
         try {
           const canvas = document.createElement("canvas"); canvas.width = canvas.height = 900;
           const ctx = canvas.getContext("2d"); ctx.fillStyle = "white"; ctx.fillRect(0, 0, 900, 900); ctx.drawImage(image, 0, 0, 900, 900);
           const png = await new Promise(ok => canvas.toBlob(ok, "image/png"));
           zip.file("Jabili-Table-" + String(i).padStart(2,"0") + ".png", await png.arrayBuffer());
-        } finally { image.close(); }
+        } finally { URL.revokeObjectURL(svgUrl); }
       }
       zip.file("Addresses.txt", links.map((link, i) => "Table " + (i + 1) + "  " + link).join("\r\n"));
       const blob = await zip.generateAsync({type:"blob"});

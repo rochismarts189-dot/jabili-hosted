@@ -189,7 +189,9 @@ $("png").addEventListener("click", async e => {
     const response = await fetch($("svg").href);
     if (!response.ok) throw Error("Sign in as manager before downloading codes.");
     const svg = await response.blob();
-    const image = await createImageBitmap(svg);
+    const svgUrl = URL.createObjectURL(svg);
+    const image = new Image(); image.src = svgUrl;
+    await image.decode();
     try {
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 900;
@@ -200,7 +202,7 @@ $("png").addEventListener("click", async e => {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(png); a.download = "Jabili-Table-" + ($("table").value || "Browse") + ".png";
       a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    } finally { image.close(); }
+    } finally { URL.revokeObjectURL(svgUrl); }
   } catch (error) { msg(error.message); }
 });
 function edit(d) {

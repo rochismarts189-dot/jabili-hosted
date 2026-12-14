@@ -331,6 +331,9 @@ function restore(data) {
     statusBar();
     poll();
     setInterval(poll, 2500);
+  } else if (data.preview) {
+    $("#visit").hidden = false;
+    $("#visit").textContent = "Menu preview · Ordering opens after manager review";
   } else if (token) {
     $("#visit").hidden = false;
     $("#visit").textContent =
