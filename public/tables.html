@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Jabili · Table codes</title>
+    <link rel="icon" href="/moon.svg" />
+    <script defer src="/tables.js"></script>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        background: #eee7d9;
+        margin: 0;
+        color: #123c33;
+        font:
+          16px/1.45 "Segoe UI",
+          sans-serif;
+      }
+      header {
+        background: #10372f;
+        color: #fff3d8;
+        padding: 20px 5%;
+      }
+      h1 {
+        font: 36px Georgia;
+        margin: 0;
+      }
+      a,
+      button {
+        color: inherit;
+        font: inherit;
+        padding: 11px;
+        display: inline-block;
+      }
+      button {
+        background: #f5daa2;
+        color: #173831;
+        border: 0;
+        cursor: pointer;
+      }
+      main {
+        margin: 28px auto;
+        display: grid;
+        width: 94%;
+        max-width: 1300px;
+        gap: 24px;
+        grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+      }
+      article {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        aspect-ratio: 105/148;
+        border: 6px double #987033;
+        background: #fff9ed url("/mural.svg") center top/auto 22% no-repeat;
+        container-type: inline-size;
+        box-shadow: 0 12px 30px #3126120a;
+        padding: 4%;
+      }
+      .logo {
+        width: 13%;
+      }
+      h2 {
+        font: 11cqw Georgia;
+        margin: 0;
+        letter-spacing: 0.12em;
+        color: #731c2d;
+      }
+      strong {
+        font: 7cqw Georgia;
+        border-block: 1px solid #b59554;
+        padding: 1cqw 5cqw;
+        margin: 2cqw 0;
+      }
+      b,
+      span {
+        font-size: 4.8cqw;
+      }
+      .qr {
+        width: 62%;
+        display: block;
+        margin: 2cqw 0 3cqw;
+      }
+      article a {
+        font-size: 3.6cqw;
+        overflow-wrap: anywhere;
+        max-width: 100%;
+      }
+      small {
+        font-size: 3.3cqw;
+        letter-spacing: 0.17em;
+        text-transform: uppercase;
+      }
+      @media print {
+        body,
+        main {
+          background: white;
+          margin: 0;
+          width: 100%;
+          display: block;
+        }
+        header {
+          display: none;
+        }
+        article {
+          print-color-adjust: exact;
+          -webkit-print-color-adjust: exact;
+          break-after: page;
+          width: 100vw;
+          height: 99.8vh;
+          box-shadow: none;
+        }
+        article:last-child {
+          break-after: auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Table codes</h1>
+      <p id="address">Checking the menu address…</p>
+      <div hidden id="commands">
+        <button data-mm="105mm 148mm">Print A6</button>
+        <button data-mm="148mm 210mm">Print A5</button
+        ><a href="/tables.zip">Download SVG pack</a
+        ><button id="downloadPNGs">Download 10 PNGs</button
+        ><a href="/admin">Menu studio</a><a href="/kitchen">Kitchen</a>
+      </div>
+    </header>
+    <main></main>
+  </body>
+</html>

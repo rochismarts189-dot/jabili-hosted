@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Jabili Restaurant • The Menu</title>
+    <meta
+      name="description"
+      content="Explore Jabili Restaurant’s menu, from Andhra Special and Dum Ka Kitchen to tandoori appetizers, breads and desserts. Browse prices and save your selection."
+    />
+    <link rel="icon" href="/moon.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/menu.js" defer></script>
+  </head>
+  <body>
+    <div class="bar">
+      <button id="index">
+        <svg viewBox="0 0 24 24"><path d="M2 6h20M2 12h15M2 18h20" /></svg
+        >Menu</button
+      ><i id="welcome">Srikakulam</i
+      ><button id="list">
+        <svg viewBox="0 0 24 24"><path d="M5 3h14v18l-7-5-7 5Z" /></svg>My list
+        <b id="count">0</b>
+      </button>
+    </div>
+    <header>
+      <img class="mural" src="/mural.svg" alt="" />
+      <div class="logo">
+        <img src="/moon.svg" alt="" width="66" height="53" />
+        <h1>JABILI</h1>
+        <span class="script" lang="te">జాబిలి</span>
+        <div class="caps">Restaurant</div>
+      </div>
+      <div class="hero-copy">
+        <span class="eyebrow">A taste of Srikakulam</span>
+        <h2>Come hungry.<br /><em>Leave happy.</em></h2>
+        <p>Andhra favourites, fragrant biryanis and a little something sweet. Find your next favourite at Jabili.</p>
+        <a class="hero-link" href="#book">Explore the menu</a>
+      </div>
+      <div class="hero-food"><img src="/dishes/J1.webp" alt="Illustration of a Jabili dish" width="600" height="600" /><span>Made for good company.<small>AI food illustration · Serving may vary</small></span></div>
+    </header>
+    <div class="sticky">
+      <div class="wine">
+        <div class="rail">
+          <button aria-label="Previous categories" id="prev">‹</button>
+          <nav aria-label="Menu categories"></nav>
+          <button aria-label="Next categories" id="next">›</button>
+        </div>
+      </div>
+      <div id="serviceStrip">
+        <span id="visit" hidden></span
+        ><button id="tracker" aria-live="polite" hidden></button>
+      </div>
+      <div class="tools">
+        <label class="search"
+          ><svg viewBox="0 0 24 24">
+            <circle cx="10" cy="10" r="7" />
+            <path d="m15 15 7 7" /></svg
+          ><input
+            id="query"
+            type="search"
+            aria-label="Search dishes"
+            placeholder="Search dishes"
+        /></label>
+        <div class="filters">
+          <button data-filter="all" aria-pressed="true">All</button
+          ><button data-filter="v" aria-pressed="false">
+            <span class="mark v"></span>Veg</button
+          ><button data-filter="n" aria-pressed="false">
+            <span class="mark n"></span>Non-veg
+          </button>
+        </div>
+      </div>
+    </div>
+    <button id="dock" hidden></button>
+    <main id="book"></main>
+    <footer>
+      <img src="/moon.svg" width="38" height="30" alt="" />
+      <p>Good food. Beautiful moments.</p>
+      <p class="illustrated">
+        Menu illustrations are AI-generated. Actual servings may vary.
+      </p>
+      <small id="status"></small>
+      <a class="staff-entry" href="/staff">Staff workspace</a>
+    </footer>
+    <dialog aria-labelledby="title">
+      <div id="handle"><button aria-label="Close" id="close">×</button></div>
+      <div id="panel"></div>
+    </dialog>
+  </body>
+</html>

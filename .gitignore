@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.wrangler/
+.env*
+*.key
+*.sqlite*
+*.zip
+*.tar.gz
+worker/assets.js

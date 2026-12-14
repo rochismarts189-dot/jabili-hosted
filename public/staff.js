@@ -1,0 +1,1 @@
+fetch('/session').then(r=>r.ok?r.json():null).then(data=>{if(data?.role)document.getElementById('session').textContent='You are signed in as '+(data.role==='manager'?'manager':'kitchen staff')+'. Open your workspace to continue.'}).catch(()=>{});

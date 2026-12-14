@@ -1,0 +1,8 @@
+{
+  "name": "jabili-cloud",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs", "test": "node cloud-test.mjs" },
+  "dependencies": { "jszip": "^3.10.1", "uqr": "^0.1.3" },
+  "devDependencies": { "esbuild": "^0.27.0" }
+}

@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Jabili • Menu studio</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/manage.js"></script>
+    <style>
+      main {
+        padding: 30px 0 70px;
+        max-width: 990px;
+      }
+      h2 {
+        text-align: left;
+        font-size: 38px;
+      }
+      form {
+        max-width: 460px;
+        margin: 8vh auto;
+      }
+      input:not([type="checkbox"]),
+      textarea,
+      select {
+        display: block;
+        width: 100%;
+        min-height: 44px;
+        padding: 9px;
+        border: 1px solid #baa780;
+        background: white;
+        font-size: 16px;
+      }
+      textarea {
+        height: 98px;
+      }
+      label {
+        display: block;
+        margin: 10px 0;
+      }
+      button,
+      a {
+        padding: 8px;
+        color: var(--wine);
+        font-weight: 600;
+      }
+      .bar button {
+        color: white;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .row > * {
+        flex: 1 1 130px;
+      }
+      .row .primary {
+        margin: 0;
+      }
+      details {
+        margin: 15px 0;
+        border-block: 1px solid var(--rule);
+        padding: 14px 0;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: bold;
+      }
+      #message {
+        background: #f7e4be;
+        position: sticky;
+        top: 0;
+        z-index: 4;
+        padding: 10px;
+      }
+      #message:empty {
+        display: none;
+      }
+      #items button {
+        text-align: left;
+        border-bottom: 1px solid var(--rule);
+        width: 100%;
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      #stand {
+        width: min(100%, 105mm);
+        aspect-ratio: 105/148;
+        background: var(--paper);
+        border: 6px double var(--ink);
+        text-align: center;
+        padding: 5%;
+        margin: 15px auto;
+        display: flex;
+        align-items: center;
+        flex-direction: column;
+        justify-content: center;
+        overflow-wrap: anywhere;
+      }
+      #stand b {
+        font: 38px Georgia;
+        letter-spacing: 0.16em;
+        color: var(--wine);
+      }
+      #qr {
+        width: 65%;
+        margin: 12px 0;
+      }
+      #fallback {
+        max-width: 100%;
+        font-size: 13px;
+      }
+      #source img,
+      #source canvas {
+        max-width: 100%;
+      }
+      @media print {
+        body > *:not(#stand) {
+          display: none !important;
+        }
+        #stand {
+          margin: 0;
+          width: 100vw;
+          height: 100vh;
+          print-color-adjust: exact;
+          -webkit-print-color-adjust: exact;
+          font-size: 4vw;
+        }
+        #stand b {
+          font-size: 10vw;
+        }
+        #stand[hidden] {
+          display: none;
+        }
+      }
+      #availability {
+        border: 1px solid #ad8c52;
+        background: #fff9eb;
+        padding: 16px;
+        margin-top: 20px;
+      }
+      #availability summary {
+        font-weight: bold;
+        cursor: pointer;
+      }
+      #stockList {
+        max-height: 44vh;
+        overflow: auto;
+      }
+      #stockList div {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-top: 1px solid #ddd1b8;
+        gap: 12px;
+        padding: 10px 2px;
+      }
+      #stockList button {
+        flex-shrink: 0;
+        color: #781e31;
+      }
+      #stockList small {
+        display: block;
+      }
+      #onlyHidden[aria-pressed="true"],
+      #stockList .restore {
+        background: #143b30;
+        color: white;
+      }
+    </style>
+  </head>
+  <body class="manager-app">
+    <div class="bar">
+      <a class="staff-brand" href="/staff">JABILI <span>Manager workspace</span></a><button id="out" hidden>
+        Sign out
+      </button>
+    </div>
+    <main>
+      <div id="message" role="status"></div>
+      <form id="signin" hidden>
+        <span class="eyebrow">Manager access</span>
+        <h2>Manager sign in</h2>
+        <p>Manage the menu, set today’s availability and prepare your table codes.</p>
+        <label
+          >Password<input
+            type="password"
+            autocomplete="current-password"
+            required
+            id="password" /></label
+        ><button class="primary">Sign in</button>
+      </form>
+      <div id="studio" hidden>
+        <div class="workspace-intro"><div><span class="eyebrow">Restaurant operations</span><h2>Make service feel effortless.</h2><p>Keep today running smoothly. Publish menu changes when they’re ready.</p></div><a class="quiet-link" href="/" target="_blank" rel="noopener">View guest menu</a></div>
+        <nav class="workspace-nav" aria-label="Manager workspace"><a href="#availability">Today’s availability<span>Hide sold-out dishes</span></a><a href="#menuEditor">Menu editor<span>Prices, dishes & categories</span></a><a href="/tables">Table codes<span>Print & share QR codes</span></a><a href="/kitchen">Kitchen board<span>Monitor live service</span></a></nav>
+        <div class="responsibility"><b>Your role: Manager</b><span>Keep prices accurate, manage availability and publish the menu. Kitchen staff handle incoming tickets.</span></div>
+        <details id="availability">
+          <summary>Today’s availability · Hide or restore dishes</summary>
+          <p>
+            Changes take effect immediately. Hidden dishes return at midnight
+            IST. Your draft stays separate.
+          </p>
+          <label
+            >Search the guest menu<input
+              type="search"
+              id="stockSearch"
+              placeholder="Dish or category"
+          /></label>
+          <button id="onlyHidden" aria-pressed="false">Hidden today</button>
+          <p role="status" id="stockMsg"></p>
+          <div id="stockList"></div>
+        </details>
+        <div id="menuEditor" class="editor-heading"><span class="eyebrow">Menu studio</span><h2>Menu draft</h2></div>
+        <p id="state"></p>
+        <div class="row">
+          <button id="save">Save draft</button
+          ><a href="/?preview" target="_blank" rel="noopener"
+            >Preview saved draft ↗</a
+          ><button id="export">Export JSON</button
+          ><button class="primary" id="publish">Review & publish</button>
+        </div>
+        <details>
+          <summary>Import menu</summary>
+          <p>
+            Choose CSV, XLSX, JSON, PDF or a menu photograph. For spreadsheets
+            use the first sheet with category, name, price and optional type (v,
+            n, m, u). For photos and PDFs, correct extracted lines below. One
+            dish per line with the price last.
+          </p>
+          <input
+            type="file"
+            id="import"
+            accept=".csv,.xlsx,.json,.pdf,image/*"
+            aria-label="Source menu"
+          />
+          <div id="source"></div>
+          <div id="assisted" hidden>
+            <label>Category<input id="group" /></label
+            ><label>Review text<textarea id="lines"></textarea></label
+            ><button id="parse">Extract rows</button>
+          </div>
+          <div id="review" hidden>
+            <label
+              >Review every row before importing<textarea
+                id="data"
+                style="height: 280px"
+              ></textarea></label
+            ><button id="append">Append to draft</button
+            ><button id="replace">Replace draft</button>
+          </div>
+        </details>
+        <details id="codes">
+          <summary>Table stands & QR codes</summary>
+          <p id="warning"></p>
+          <label
+            >Table number (blank for browse only)<input
+              id="table"
+              type="number"
+              min="1"
+              max="10"
+          /></label>
+          <div class="row">
+            <a id="png" download="Jabili.png">Download PNG</a
+            ><a id="svg" download="Jabili.svg">Download SVG</a
+            ><button data-paper="A6">Print A6</button
+            ><button data-paper="A5">Print A5</button>
+          </div>
+          <div id="slot">
+            <div id="stand">
+              <img src="/moon.svg" width="48" alt="" /><b>JABILI</b
+              ><span lang="te">జాబిలి</span
+              ><img id="qr" alt="Menu QR code" /><strong
+                >Scan to explore our menu.</strong
+              ><span lang="te">మెనూ కోసం స్కాన్ చేయండి.</span>
+              <p id="label"></p>
+              <span id="fallback"></span>
+            </div>
+          </div>
+        </details>
+        <div class="row">
+          <select id="category" aria-label="Category"></select
+          ><button id="up">↑ Earlier</button><button id="down">↓ Later</button
+          ><button id="rename">Rename</button
+          ><button id="new">+ New category</button>
+        </div>
+        <div class="row">
+          <input
+            id="find"
+            type="search"
+            placeholder="Find a dish across categories"
+            aria-label="Find dish"
+          /><button class="primary" id="add">+ Add dish</button>
+        </div>
+        <p id="summary"></p>
+        <div id="items"></div>
+      </div>
+    </main>
+    <dialog>
+      <form id="edit" style="margin: 0">
+        <h2>Edit dish</h2>
+        <label>Dish name<input required id="name" /></label
+        ><label
+          >Category<input required id="cat" list="cats" /><datalist
+            id="cats"
+          ></datalist
+        ></label>
+        <div class="row">
+          <label>Subcategory<input id="sub" /></label
+          ><label
+            >Display position<input id="position" type="number" min="1"
+          /></label>
+        </div>
+        <label>Telugu name<input id="te" /></label>
+        <div class="row">
+          <label
+            >Price ₹ (blank if unknown)<input
+              type="number"
+              step=".01"
+              min=".01"
+              id="price" /></label
+          ><label
+            >Type<select id="type">
+              <option value="u">Unconfirmed</option>
+              <option value="v">Vegetarian</option>
+              <option value="n">Non-vegetarian</option>
+              <option value="m">Mixed variants</option>
+            </select></label
+          >
+        </div>
+        <label
+          >Options, one per line (name | price | type)<textarea
+            id="variants"
+          ></textarea>
+        </label>
+        <label>Description<textarea id="description"></textarea></label>
+        <div class="row">
+          <label>Spice level<input id="spice" /></label
+          ><label>Verified allergens<input id="allergens" /></label>
+        </div>
+        <label>Photo<input id="photo" type="file" accept="image/*" /></label
+        ><label><input type="checkbox" id="remove" /> Remove photo</label>
+        <label
+          ><input type="checkbox" id="available" /> Available on the regular
+          menu</label
+        ><label><input type="checkbox" id="featured" /> Featured</label>
+        <p role="alert" id="err"></p>
+        <button class="primary">Apply to draft</button>
+        <div class="row">
+          <button type="button" id="cancel">Cancel</button
+          ><button type="button" id="delete">Delete dish</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

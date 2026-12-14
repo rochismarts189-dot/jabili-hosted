@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="310" viewBox="0 0 1440 310" fill="none">
+<defs>
+<radialGradient id="halo"><stop offset=".85" stop-color="#e6c58b" stop-opacity=".14"/><stop offset=".9" stop-color="#f7c95b" stop-opacity=".42"/><stop offset=".93" stop-color="#fffce1"/><stop offset="1" stop-color="#fbcc69" stop-opacity="0"/></radialGradient>
+<g id="arc" stroke="#a76031" stroke-width="2.2"><circle r="64"/><circle r="75"/><circle r="86"/><circle r="97"/><circle r="108"/><circle r="119"/><circle r="130"/><circle r="141"/><circle r="152"/></g>
+<g id="branch" fill="#2a4934">
+<path d="M-8 303Q69 103 313 22" fill="none" stroke="#344b33" stroke-width="3"/>
+<path d="M25 233Q-3 164 34 88Q47 170 25 233M47 201Q47 106 90 53Q91 126 47 201M80 158Q92 73 151 21Q126 115 80 158M124 116Q164 33 214 17Q183 77 124 116M186 76Q222 23 281 9Q248 55 186 76M255 44Q302 9 374 7Q319 43 255 44"/>
+<path d="M25 234Q68 193 172 212Q78 240 25 234M52 191Q132 143 215 173Q125 188 52 191M85 155Q160 99 250 142Q161 154 85 155M131 115Q213 74 287 114Q224 119 131 115M186 76Q242 51 336 87Q240 94 186 76M254 44Q323 24 375 56Q306 65 254 44"/>
+</g>
+</defs>
+<path fill="#f9efda" d="M0 0h1440v310H0z"/>
+<circle cx="198" cy="302" r="290" fill="url(#halo)"/><circle cx="198" cy="302" r="267" fill="#ecdcba"/>
+<circle cx="292" cy="238" r="87" fill="#ce8842"/><use href="#arc" x="64" y="326" opacity=".54"/>
+<use href="#branch" transform="translate(-54 -14) rotate(7) scale(1.2)"/>
+<circle cx="1304" cy="18" r="325" fill="url(#halo)"/><circle cx="1304" cy="18" r="300" fill="#edddb9"/>
+<use href="#arc" x="1130" y="-10" opacity=".65"/>
+<circle cx="1372" cy="242" r="104" fill="#d7934f"/>
+<use href="#branch" transform="translate(1440 322) rotate(180) scale(1.06)"/>
+</svg>
