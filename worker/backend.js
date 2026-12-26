@@ -14,9 +14,9 @@ const today = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
 const transitions = { New: ['Preparing', 'Declined'], Preparing: ['Ready', 'Declined'], Ready: ['Served'], Served: [], Declined: [] };
 const routes = new Set(['/healthz','/session','/login','/logout','/menu','/changes','/order','/track','/queue','/intake','/advance','/today','/links','/draft','/save','/publish','/upload','/ocr','/qr.svg','/qr.png','/tables.zip']);
 const initialized = new WeakMap();
-async function initialize(db) {
+async function initialize(db, demo = false) {
   if (!initialized.has(db)) initialized.set(db, db.batch([
-    db.prepare('INSERT OR IGNORE INTO menu(id,draft,live,rev) VALUES(1,?,NULL,1)').bind(JSON.stringify(seed)),
+    db.prepare('INSERT OR IGNORE INTO menu(id,draft,live,rev) VALUES(1,?,?,1)').bind(JSON.stringify(seed),demo?JSON.stringify(seed):null),
     db.prepare('INSERT OR IGNORE INTO service(id,open,last_kitchen) VALUES(1,1,0)')
   ]).catch(e => { initialized.delete(db); throw e; }));
   await initialized.get(db);
@@ -75,7 +75,8 @@ export async function handleAPI(request, env) {
     const role = session?.role || null, staff = !!role, manager = role === 'manager';
     if (!post && path === '/session') return send({ role });
     if (post && path === '/login') {
-      if (!env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.length < 16 || !env.KITCHEN_PASSWORD || env.KITCHEN_PASSWORD.length < 16 || env.ADMIN_PASSWORD === env.KITCHEN_PASSWORD) return send({ error: 'Staff access has not been configured.' }, 503);
+      const minimum = env.DEMO_MODE === 'true' ? 8 : 16;
+      if (!env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.length < minimum || !env.KITCHEN_PASSWORD || env.KITCHEN_PASSWORD.length < minimum || env.ADMIN_PASSWORD === env.KITCHEN_PASSWORD) return send({ error: 'Staff access has not been configured.' }, 503);
       const source = await hash(request.headers.get('CF-Connecting-IP') || request.headers.get('X-Real-IP') || 'unknown');
       const now = Date.now(), attempt = await first('SELECT count,started FROM login_attempts WHERE source=?', source);
       if (attempt && attempt.started > now - 60000 && attempt.count >= 8) return send({ error: 'Try again in one minute' }, 429);
@@ -94,7 +95,7 @@ export async function handleAPI(request, env) {
       return send({ ok: true },200,{ 'Set-Cookie':'jabili=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0' });
     }
     // Seed data is runtime content; schema changes belong to deployment migrations.
-    await initialize(db);
+    await initialize(db, env.DEMO_MODE === 'true');
     const getMenu = () => first('SELECT draft,live,rev FROM menu WHERE id=1');
     const hidden = async () => (await all('SELECT id FROM hidden WHERE day=? ORDER BY id', today())).map(r => r.id);
     const getService = () => first('SELECT open,last_kitchen FROM service WHERE id=1');

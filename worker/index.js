@@ -1,10 +1,13 @@
 import { handleAPI } from './backend.js';
 import assets from './assets.js';
+import { handleDataBridge } from './data-bridge.js';
 
 const aliases = { '/': '/index.html', '/admin': '/admin.html', '/kitchen': '/kitchen.html', '/tables': '/tables.html', '/staff': '/staff.html' };
 export default {
   async fetch(request, env) {
     try {
+      const bridge = await handleDataBridge(request,env);
+      if(bridge) return secure(bridge);
       const api = await handleAPI(request, env);
       if (api) return secure(api);
       if (!['GET', 'HEAD'].includes(request.method)) return secure(Response.json({error:'Method not allowed'}, {status:405}));
