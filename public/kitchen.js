@@ -10,6 +10,7 @@ let list = [],
   filter = "Active",
   seat = 0,
   open = true,
+  counterHere = true, // Whether a counter page is open somewhere.
   online = false,
   clock = 0,
   sound,
@@ -33,6 +34,10 @@ const captain = document.body.classList.contains("captain"),
   // The counter waits for new orders, the captain for food that is ready.
   due = captain ? "Ready" : "New",
   pageTitle = document.title;
+// The captain accepts new orders while the counter page is closed, or when one has waited two minutes.
+const covering = () => captain && !counterHere;
+const isLate = (t) => captain && t.state === "New" && Date.now() + clock - t.placed > 122000;
+const isDue = (t) => t.state === due || (t.state === "New" && covering()) || isLate(t);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const callKey = (c) => c.seat + c.kind + c.placed;
 const actions = $(".actions"),
@@ -142,7 +147,7 @@ for (const type of ["click", "keydown"])
     if (wantSound && !ring) enableSound();
   });
 showSound();
-// Keep the screen on: guests cannot order while the counter page is asleep.
+// Keep the screen on, so staff see new orders.
 async function stayAwake() {
   if (!started || document.hidden || (awake && !awake.released)) return;
   try {
@@ -192,7 +197,7 @@ function render() {
         `<div class="call"><strong>Table ${String(c.seat).padStart(2, "0")}</strong><span>${c.kind === "Bill" ? "Wants the bill" : "Needs a waiter"}</span><time data-time="${c.placed}"></time><button class="go" data-attend="${callKey(c)}">On my way</button></div>`,
     )
     .join("");
-  const attention = (captain ? active.filter((t) => t.state === "Ready").length : waiting) + calls.length;
+  const attention = active.filter(isDue).length + calls.length;
   document.title = (attention ? "(" + attention + " new) " : "") + pageTitle;
   $("#tableTotal").textContent = new Set(active.map(t => t.seat)).size;
   const selected = list.filter((t) => !seat || t.seat === seat);
@@ -217,9 +222,10 @@ function render() {
   const shown = by(filter);
   if (filter === "History") shown.reverse();
   // What this screen must act on comes first, oldest at the top.
-  else shown.sort((a, b) => (b.state === due) - (a.state === due));
+  else shown.sort((a, b) => isDue(b) - isDue(a));
   $("#announce").textContent =
-    (open ? "" : captain ? "Phone ordering is closed: the counter screen is closed or orders are paused. " : "Ordering paused. ") +
+    (open ? "" : "Phone ordering is paused. ") +
+    (covering() ? "The counter page is closed, so new orders come to you. Accept them and tell the kitchen. " : active.some(isLate) ? "A new order has waited over 2 minutes. You can accept it and tell the kitchen. " : "") +
     (active.some((t) => t.state === "New" && !shown.includes(t))
       ? "New orders are hidden by this filter. Choose All tables and Active."
       : "");
@@ -229,10 +235,10 @@ function render() {
     shown
       .map((t) => {
         const action = next[t.state],
-          mine = action && !(captain && t.state === "New");
+          mine = action && !(captain && t.state === "New" && !isDue(t));
         return `<article class="${t.state}" data-ticket="${t.id}"><div class="head"><div><span class="state">${t.state}</span><strong>Table ${String(t.seat).padStart(2, "0")}</strong></div><div class="right">#${t.id}<br>${action ? '<time data-time="' + t.placed + '"></time>' : new Date(t.updated).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</div></div>
  <div class="body">${t.items.map((i) => `<div class="item"><b>${i.qty}×</b><div>${esc(i.name)}${i.option ? " · " + esc(i.option) : ""}<small>${esc(i.category)} ${esc(i.sub)}</small></div></div>`).join("")}${t.note ? "<p><strong>Guest note</strong><br>" + esc(t.note) + "</p>" : ""}${action ? '<div class="total"><span>Total</span> <b>₹' + t.total + "</b></div>" : ""}</div>
- <div class="foot">${mine ? `${t.state !== "Ready" && !captain ? '<button data-id="' + t.id + '" data-to="Declined">Decline</button>' : ""}<button class="go" data-id="${t.id}" data-to="${action[0]}">${action[1]}</button>` : "<small>" + (action ? "Waiting for the counter to accept" : t.state + " · ₹" + t.total) + "</small>"}${captain || t.state === "New" || !kot.on() ? "" : `<button class="kot" data-kot="${t.id}">${kot.label(t)}</button>`}</div></article>`;
+ <div class="foot">${mine ? `${t.state !== "Ready" && (!captain || covering() || isLate(t)) ? '<button data-id="' + t.id + '" data-to="Declined">Decline</button>' : ""}<button class="go" data-id="${t.id}" data-to="${action[0]}">${action[1]}</button>` : "<small>" + (action ? "Waiting for the counter to accept" : t.state + " · ₹" + t.total) + "</small>"}${captain || t.state === "New" || !kot.on() ? "" : `<button class="kot" data-kot="${t.id}">${kot.label(t)}</button>`}</div></article>`;
       })
       .join("") ||
     '<div class="empty"><img width="120" height="88" src="/logo-dark.svg" alt="">' +
@@ -295,10 +301,12 @@ async function refresh() {
   try {
     const result = await api(captain ? "/queue?view=captain" : "/queue");
     if (old !== epoch || wrongScreen(result.role)) return;
+    const wasDue = new Set(list.filter(isDue).map((t) => t.id));
+    counterHere = result.counter !== false;
     const fresh =
       started &&
       result.tickets.some(
-        (t) => t.state === due && !list.some((p) => p.id === t.id && p.state === due),
+        (t) => isDue(t) && !wasDue.has(t.id),
       ) ||
       (started &&
         result.calls.some(
@@ -308,6 +316,7 @@ async function refresh() {
                 p.seat === c.seat && p.kind === c.kind && p.placed === c.placed,
             ),
         ));
+    if (!started) alerts.ready();
     started = true;
     online = true;
     $("#manage").hidden = result.role !== "manager";
@@ -321,7 +330,7 @@ async function refresh() {
     calls = result.calls.filter((c) => !attended.has(callKey(c)));
     tableCount = result.seats || tableCount;
     open = result.open;
-    const key = JSON.stringify([open, list, calls, tableCount]);
+    const key = JSON.stringify([open, counterHere, list.filter(isDue).length, list, calls, tableCount]);
     if (key !== version) {
       version = key;
       if (pressing) late = true;
@@ -330,7 +339,7 @@ async function refresh() {
     // Repeat every 20 seconds until someone picks the order or request up.
     if (
       fresh ||
-      ((calls.length || list.some((t) => t.state === due)) &&
+      ((calls.length || list.some(isDue)) &&
         Date.now() - lastChime > 20000)
     )
       chime();
@@ -426,7 +435,7 @@ function beat() {
   if (!started && !$("#auth").hidden) return;
   if (Date.now() - checked > (link.up && online ? 14000 : 2500)) refresh();
 }
-// Browsers slow a page's own timers when another program covers it. A worker's timer keeps going, so ordering stays open.
+// Browsers slow a page's own timers when another program covers it. A worker's timer keeps going, so the counter still counts as open.
 try {
   const timer = new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 3000)"])));
   timer.onmessage = beat;

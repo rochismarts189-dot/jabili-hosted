@@ -8,19 +8,32 @@ QR table ordering for Jabili Restaurant, Srikakulam. Guests scan the code on the
 |---|---|---|
 | `/` | Guests | Menu, ordering, order status, waiter and bill requests |
 | `/counter` | Counter (Windows computer) | Accept orders, follow them until served, pause phone ordering |
-| `/captain` | Captain (tablet or phone) | Table calls, bill requests, mark food ready and served |
+| `/captain` | Captain (tablet or phone) | Table calls, bill requests, mark food ready and served. Accepts orders when the counter page is closed |
 | `/admin` | Manager | Prices, dishes, sold-out items, publishing the menu, staff logins |
 | `/tables` | Manager | Number of tables and QR codes |
 | `/staff` | Staff | Links to all staff pages |
 
 ## Every day
 
-1. Counter: open `/counter`, sign in and tap once to turn the sound on. Sign-in lasts 8 hours.
-2. Keep the counter page open. Phone ordering closes about 45 seconds after it is closed. The captain's screen alone does not keep it open.
+1. Open `/counter` or `/captain` and sign in. That opens phone ordering for the day. Sign-in lasts 16 hours.
+2. The first time on each device, tap **Turn on alerts** and allow notifications. New orders then ring even when the page is closed. See **If the counter page is closed** below.
 3. For each new order, tap **Accept order** and tell the kitchen.
 4. The counter or the captain taps **Mark ready** when the food is cooked and **Mark served** when it reaches the table.
 5. The captain answers waiter and bill requests with **On my way**.
 6. Hide sold-out dishes in the manager workspace under **Today's availability**. They return at midnight.
+
+## If the counter page is closed
+
+Guests can still order. Nothing has to be switched over:
+
+- Devices with alerts turned on ring for each new order. Tap the notification to open the order.
+- New orders move to the captain's screen, with **Accept order**. The captain tells the kitchen. When the counter page opens again, orders go back to the counter.
+- If the counter page is open but an order waits more than 2 minutes, the captain can accept it too.
+- If no staff screen is open and no device has alerts, or nobody accepts for 2 minutes, the guest is asked to show the order to staff.
+
+Phone ordering ends 6 hours after the last staff screen was closed, or at once with **Pause orders**. After pausing, use **Resume orders** to open it again.
+
+Alerts need the internet and a signed-in device. On the Windows computer, Chrome or Edge must still be running, even if the page is closed. On an iPhone or iPad, open the captain page in Safari, tap **Share**, then **Add to Home Screen**, and turn alerts on from there. The notification service only wakes the device; no order details pass through it.
 
 ## Logins
 

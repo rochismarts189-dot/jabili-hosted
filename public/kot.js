@@ -68,7 +68,7 @@ const kot = (() => {
     on = e.target.checked;
     save("kotOn", on);
     note.textContent = on
-      ? "Each order prints when you accept it. Close the print window straight away: guests cannot order while it stays open."
+      ? "Each order prints when you accept it. Close the print window straight away, so new orders keep appearing."
       : "KOT printing is off. Orders still arrive here as usual.";
     show();
     if (started) render();

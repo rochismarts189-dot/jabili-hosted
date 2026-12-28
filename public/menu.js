@@ -786,7 +786,7 @@ function statusBar() {
   const t = historyList.find(activeTicket) || historyList[0];
   b.dataset.state = t.state;
   b.textContent =
-    "#" + t.id + " · " + ({ New: "Sent", Ready: "Ready" }[t.state] || labelFor[t.state]) + "  ↗";
+    "#" + t.id + " · " + (unanswered(t) ? "Please tell staff" : { New: "Sent", Ready: "Ready" }[t.state] || labelFor[t.state]) + "  ↗";
 }
 function showOrders() {
   show(
@@ -816,12 +816,21 @@ function progress(state) {
     )
     .join("")}</ol>`;
 }
+// Tells the guest what to do when no one has confirmed an order yet.
+const unanswered = (t) =>
+  t.state !== "New"
+    ? ""
+    : t.seen === false
+      ? "Our staff screen is closed right now. Please show this order to our staff."
+      : t.now - t.placed > 120000
+        ? "Still waiting for our staff to confirm. Please show them this order."
+        : "";
 function drawHistory() {
   if (!$("#tickets")) return;
   $("#tickets").innerHTML = historyList
     .map(
       (t) =>
-        `<div class="receipt"><strong>#${t.id} · ${labelFor[t.state]}</strong>${progress(t.state)}${t.items.map((i) => "<div>" + i.qty + " × " + lineName(i) + "</div>").join("")}<small>${esc(t.note)}</small><b>${money(t.total)}</b>${t.state === "Served" ? `<button class="again" data-again="${t.id}">Order these again</button>` : ""}</div>`,
+        `<div class="receipt"><strong>#${t.id} · ${labelFor[t.state]}</strong>${progress(t.state)}${unanswered(t) ? `<p class="warn">${unanswered(t)}</p>` : ""}${t.items.map((i) => "<div>" + i.qty + " × " + lineName(i) + "</div>").join("")}<small>${esc(t.note)}</small><b>${money(t.total)}</b>${t.state === "Served" ? `<button class="again" data-again="${t.id}">Order these again</button>` : ""}</div>`,
     )
     .join("");
 }
@@ -950,6 +959,10 @@ async function poll() {
           drawHistory();
           return;
         }
+        const before = unanswered(t);
+        t.seen = fresh.seen;
+        t.now = fresh.now;
+        if (unanswered(t) !== before) drawHistory();
         if (fresh.state !== t.state) {
           Object.assign(t, fresh);
           remember();

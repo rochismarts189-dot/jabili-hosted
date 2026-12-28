@@ -9,6 +9,10 @@
     <link rel="stylesheet" href="/kitchen.css" />
     <link rel="icon" href="/icon.svg" />
     <script defer src="/live.js"></script>
+    <link rel="manifest" href="/counter.webmanifest" />
+    <link rel="apple-touch-icon" href="/icon-180.png" />
+    <meta name="theme-color" content="#143b2e" />
+    <script defer src="/alerts.js"></script>
     <script defer src="/kitchen.js"></script>
     <script defer src="/kot.js"></script>
   </head>
@@ -56,6 +60,7 @@
         </div>
         <p id="kotNote" role="status">Leave this off until the KOT printer is connected to this computer.</p>
       </details>
+      <button id="alertPrompt" hidden></button>
       <div id="calls" aria-label="Table requests" aria-live="polite"></div>
       <div id="seats" aria-label="Filter by table"></div>
       <div id="announce" aria-live="polite"></div>

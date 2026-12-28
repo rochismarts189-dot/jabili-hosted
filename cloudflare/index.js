@@ -3,6 +3,7 @@ import { handleAPI } from '../worker/backend.js';
 import page from './page.js';
 import { join, spread } from './live.js';
 import { photos } from './photos.js';
+import { ring } from '../worker/alerts.js';
 export { Live } from './live.js';
 
 const encoder = new TextEncoder();
@@ -30,8 +31,14 @@ export default {
     if (url.pathname === '/' && request.method === 'GET') return guestPage(request, url, env, ctx);
     if (url.pathname === '/' && request.method === 'HEAD') return new Response(null, { headers: { ...page.headers, 'Content-Type': 'text/html; charset=utf-8' } });
     if (url.pathname === '/live') return join(request, env, url);
+    // Read before the request is used up, to tell "ready" from the other steps.
+    const step = url.pathname === '/advance' ? request.clone().json().catch(() => null) : null;
     const answer = await handleAPI(request, { ...env, BUCKET: photos(env.DB) });
     if (answer) spread(request, url.pathname, answer, env, ctx);
+    if (request.method === 'POST' && answer?.ok) {
+      const kind = url.pathname === '/order' && answer.status === 201 ? 'order' : url.pathname === '/call' ? 'call' : (await step)?.to === 'Ready' ? 'ready' : '';
+      if (kind) ctx.waitUntil(ring(env.DB, kind, url.origin).catch(e => console.error('Alerts failed', e?.message)));
+    }
     if (!answer && request.headers.get('Accept')?.includes('text/html')) return lost();
     return answer || Response.json({ error: 'Not found' }, { status: 404, headers: { 'X-Content-Type-Options': 'nosniff' } });
   },

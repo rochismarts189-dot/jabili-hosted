@@ -54,3 +54,40 @@ addEventListener("message", (event) => {
   if (event.data === "save" && url && isMenu(new URL(url)))
     event.waitUntil(fetch(url).then((r) => save(url, r)).catch(() => {}));
 });
+
+// Staff alerts. The push is empty; the device asks the restaurant what is new.
+addEventListener("push", (event) =>
+  event.waitUntil(
+    (async () => {
+      let news = {};
+      try {
+        const r = await fetch("/alerts", { cache: "no-store" });
+        if (r.ok) news = await r.json();
+      } catch {}
+      const lines = news.lines || [];
+      if (news.lines && !lines.length) lines.push("All orders are taken care of.");
+      await registration.showNotification("Jabili Restaurant", {
+        body: lines.join("\n") || "Something new has arrived. Tap to open.",
+        icon: "/icon-192.png",
+        badge: "/badge.png",
+        tag: "jabili",
+        renotify: true,
+        requireInteraction: true,
+        vibrate: [250, 120, 250, 120, 250],
+        data: news.home || "/staff",
+      });
+    })(),
+  ),
+);
+addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const home = event.notification.data;
+  event.waitUntil(
+    (async () => {
+      const pages = await clients.matchAll({ type: "window", includeUncontrolled: true });
+      const open = pages.find((c) => ["/counter", "/captain"].includes(new URL(c.url).pathname));
+      if (open) return open.focus();
+      return clients.openWindow(home);
+    })(),
+  );
+});

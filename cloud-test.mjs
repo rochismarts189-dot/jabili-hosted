@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { handleAPI } from './worker/backend.js';
+import { ring } from './worker/alerts.js';
 import { handleDataBridge } from './worker/data-bridge.js';
 
 // Execute the real Worker API against SQLite through D1's asynchronous interface.
 const sqlite=new DatabaseSync(':memory:');
 sqlite.exec(readFileSync(new URL('./drizzle/0000_restaurant.sql',import.meta.url),'utf8').replaceAll('--> statement-breakpoint',''));
 sqlite.exec(readFileSync(new URL('./drizzle/0005_staff_logins.sql',import.meta.url),'utf8').replaceAll('--> statement-breakpoint',''));
+sqlite.exec(readFileSync(new URL('./drizzle/0006_alerts.sql',import.meta.url),'utf8').replaceAll('--> statement-breakpoint',''));
 const callsTable=readFileSync(new URL('./drizzle/0002_calls.sql',import.meta.url),'utf8');
 let trips=0;
 class Statement {
@@ -60,11 +62,12 @@ assert.equal(new Set(draft.links).size,10);
 const unpublishedToken=new URL(draft.links[0]).searchParams.get('t');
 assert.equal((await call('/menu?t='+unpublishedToken)).data.seat,undefined,'Signed link remains browse-only before publication');
 await call('/queue',undefined,captain); await call('/queue?view=captain',undefined,manager);
-assert.equal(sqlite.prepare('SELECT last_kitchen AS t FROM service').get()?.t,0,'The captain screen alone does not open ordering');
+assert.equal(sqlite.prepare('SELECT last_kitchen AS t FROM service').get()?.t,0,'The captain screen does not count as the counter');
+assert.ok(sqlite.prepare('SELECT last_staff AS t FROM service').get().t>0,'Any staff screen opens ordering');
 assert.equal((await call('/queue',undefined,captain)).data.role,'captain');
 await call('/queue',undefined,counter);
 assert.equal((await call('/order',{token:unpublishedToken,receipt:'f'.repeat(48),items:[],note:''})).r.status,409,'Orders rejected until menu is published even with a kitchen online');
-sqlite.prepare('UPDATE service SET last_kitchen=0').run();
+sqlite.prepare('UPDATE service SET last_kitchen=0,last_staff=0').run();
 assert.equal((await call('/publish',{rows:draft.rows,rev:draft.rev,confirmed:false},manager)).r.status,400);
 assert.equal((await call('/save',{rows:[{...draft.rows[0],price:-1}],rev:draft.rev},manager)).r.status,400);
 assert.equal((await call('/publish',{rows:draft.rows,rev:draft.rev,confirmed:true},manager)).data.rev,2);
@@ -77,7 +80,7 @@ trips=0; await call('/track',{token,receipt:'e'.repeat(48)}); assert.equal(trips
 trips=0; await call('/menu?t='+token); assert.ok(trips<=2,'The menu never waits on a chain of database trips');
 const d=draft.rows.find(d=>d.available&&!d.variants.length&&d.price!==null&&!/estimated/i.test(d.description));
 const order={token,receipt:'a'.repeat(48),items:[{id:d.id,name:d.name,price:d.price,option:'',qty:2}],note:'Less spicy'};
-assert.equal((await call('/order',order)).r.status,409,'Kitchen presence is required');
+assert.equal((await call('/order',order)).r.status,409,'Nobody has opened a staff screen today');
 assert.equal((await call('/queue',undefined,counter)).r.status,200);
 const created=await call('/order',order); assert.equal(created.r.status,201); assert.equal(created.data.total,d.price*2);
 assert.equal((await call('/order',order)).data.id,created.data.id,'Retries return same ticket');
@@ -88,6 +91,9 @@ assert.equal((await call('/track',{token:'1.forged',receipt:order.receipt})).r.s
 assert.equal((await call('/order',{...order,receipt:'c'.repeat(48),items:[{...order.items[0],price:1}]})).r.status,409,'Client cannot change price');
 assert.equal((await call('/advance',{id:created.data.id,from:'New',to:'Served'},counter)).r.status,400);
 for(const to of ['Preparing','Declined']) assert.equal((await call('/advance',{id:created.data.id,from:'New',to},captain)).r.status,403,'The captain cannot accept or decline');
+sqlite.prepare('UPDATE tickets SET placed=placed-121000 WHERE id=?').run(created.data.id);
+assert.equal((await call('/advance',{id:created.data.id,from:'New',to:'Preparing'},captain)).r.status,200,'After two minutes the captain can accept');
+sqlite.prepare("UPDATE tickets SET state='New',placed=placed+121000 WHERE id=?").run(created.data.id);
 assert.equal((await call('/advance',{id:created.data.id,from:'New',to:'Preparing'},counter)).r.status,200);
 assert.equal((await call('/advance',{id:created.data.id,from:'New',to:'Preparing'},counter)).r.status,409,'Stale state rejected');
 assert.equal((await call('/advance',{id:created.data.id,from:'Preparing',to:'Declined'},captain)).r.status,403);
@@ -103,6 +109,8 @@ const bridgeSecret='test-only-bridge-secret-'.padEnd(40,'x');
 const bridge=async sql=>(await handleDataBridge(new Request('https://jabili.test/internal/data',{method:'POST',headers:{Authorization:'Bearer '+bridgeSecret},body:JSON.stringify({statements:[{sql,args:[],method:'all'}]})}),{...env,DATA_API_SECRET:bridgeSecret})).status;
 assert.equal(await bridge('SELECT * FROM demo_calls'),200);
 assert.equal(await bridge('SELECT * FROM calls'),400);
+assert.equal(await bridge('SELECT * FROM settings'),400);
+assert.equal(await bridge('SELECT * FROM alerts'),400);
 assert.equal((await call('/call',{token:'1.forged',kind:'Waiter'})).r.status,403);
 assert.equal((await call('/call',{token,kind:'Pizza'})).r.status,400);
 const called=(await call('/call',{token,kind:'Waiter'})).data.calls;
@@ -117,10 +125,40 @@ assert.equal((await call('/attend',waiter,counter)).r.status,200);
 assert.equal((await call('/attend',waiter,counter)).r.status,409,'A call is attended once');
 assert.ok((await call('/calls',{token})).data.calls.find(c=>c.kind==='Waiter').done,'Guest sees the call was answered');
 assert.equal((await call('/queue',undefined,counter)).data.calls.length,1);
-const online=sqlite.prepare('SELECT last_kitchen AS t FROM service').get().t;
-sqlite.prepare('UPDATE service SET last_kitchen=0').run();
-assert.equal((await call('/call',{token,kind:'Waiter'})).r.status,409,'Calls need a staff screen online');
-sqlite.prepare('UPDATE service SET last_kitchen=?').run(online);
+sqlite.prepare('UPDATE service SET last_kitchen=0,last_staff=last_staff-60000').run();
+assert.equal((await call('/call',{token,kind:'Waiter'})).r.status,409,'Calls need a staff screen or a device with alerts');
+// The counter page is closed: ordering continues, the guest is told, and the captain takes over.
+const alone=await call('/order',{...order,receipt:'1'.repeat(48)}); assert.equal(alone.r.status,201); assert.equal(alone.data.seen,false,'The guest is told nobody is watching');
+const board=(await call('/queue?view=captain',undefined,captain)).data; assert.equal(board.counter,false); assert.equal(board.open,true);
+assert.equal((await call('/track',{token,receipt:'1'.repeat(48)})).data.seen,true,'The captain screen counts as watching');
+assert.equal((await call('/advance',{id:alone.data.id,from:'New',to:'Preparing'},captain)).r.status,200,'The captain accepts while the counter is closed');
+assert.equal((await call('/advance',{id:alone.data.id,from:'New',to:'Preparing'},captain)).r.status,409);
+// Alerts
+assert.equal((await call('/alerts',{endpoint:'https://fcm.googleapis.com/x'})).r.status,401);
+for(const endpoint of ['https://evil.example/x','http://fcm.googleapis.com/x','https://fcm.googleapis.com.evil.example/x','http://localhost:1/x','https://a@fcm.googleapis.com/x',5]) assert.equal((await call('/alerts',{endpoint},captain)).r.status,400,'Only real notification services: '+endpoint);
+const publicKey=(await call('/alerts?key',undefined,captain)).data.key; assert.equal(publicKey.length,87); assert.equal((await call('/alerts?key',undefined,counter)).data.key,publicKey,'One key for every device');
+assert.equal((await call('/alerts',{endpoint:'https://fcm.googleapis.com/captain'},captain)).r.status,200); assert.equal((await call('/alerts',{endpoint:'https://fcm.googleapis.com/counter'},counter)).r.status,200);
+const rung=async kind=>{const real=globalThis.fetch,to=[];globalThis.fetch=async(url,o)=>{to.push([url.split('/').pop(),o]);return new Response(null,{status:url.endsWith('gone')?410:201});};try{await ring(env.DB,kind,origin);}finally{globalThis.fetch=real;}return to;};
+assert.deepEqual((await rung('order')).map(x=>x[0]).sort(),['captain','counter'],'The captain hears orders while the counter is closed');
+const [,sentAlert]=(await rung('ready'))[0]; assert.equal((await rung('ready')).length,1);
+const [,jwt,k]=sentAlert.headers.Authorization.match(/^vapid t=(\S+), k=(\S+)$/), [head,claim,signature]=jwt.split('.'), raw=x=>Buffer.from(x,'base64url');
+assert.equal(k,publicKey); assert.equal(JSON.parse(raw(claim)).aud,'https://fcm.googleapis.com'); assert.equal(sentAlert.body,undefined,'No order details leave the restaurant');
+assert.ok(await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},await crypto.subtle.importKey('raw',raw(k),{name:'ECDSA',namedCurve:'P-256'},false,['verify']),raw(signature),Buffer.from(head+'.'+claim)),'The alert is signed with the published key');
+sqlite.prepare('UPDATE service SET last_staff=last_staff-60000').run();
+assert.equal((await call('/track',{token,receipt:'1'.repeat(48)})).data.seen,true,'A device with alerts counts as watching');
+await call('/queue',undefined,counter); assert.deepEqual((await rung('order')).map(x=>x[0]),['counter'],'With the counter open, the captain is not disturbed');
+await call('/alerts',{endpoint:'https://fcm.googleapis.com/gone'},counter); await rung('call'); assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM alerts WHERE endpoint LIKE '%gone'").get().n,0,'Devices that left are forgotten');
+assert.ok((await call('/alerts',undefined,counter)).data.lines.includes('Wants the bill · Table 1'));
+await call('/advance',{id:alone.data.id,from:'Preparing',to:'Ready'},counter); assert.ok((await call('/alerts',undefined,captain)).data.lines.includes('Ready to serve · Table 1')); await call('/advance',{id:alone.data.id,from:'Ready',to:'Served'},captain);
+await call('/alerts',{endpoint:'https://fcm.googleapis.com/captain',off:true},captain); await call('/alerts',{endpoint:'https://fcm.googleapis.com/counter',off:true},counter);
+sqlite.prepare("DELETE FROM tickets WHERE proof=(SELECT proof FROM tickets WHERE id=?)").run(alone.data.id);
+// A request nobody ticked off does not block the next guests.
+sqlite.prepare("UPDATE calls SET placed=placed-1300000 WHERE kind='Bill'").run();
+assert.ok(!(await call('/calls',{token})).data.calls.some(c=>c.kind==='Bill'),'An old request is forgotten on the phone'); assert.equal((await call('/queue',undefined,counter)).data.calls.length,1,'Staff still see it');
+assert.ok((await call('/call',{token,kind:'Bill'})).data.calls.find(c=>c.kind==='Bill').placed>Date.now()-60000,'The next guests can ask again');
+// Yesterday's unfinished orders do not come back.
+sqlite.prepare("INSERT INTO tickets(seat,proof,stamp,items,total,note,state,placed,updated) VALUES(1,'old','x','[]',1,'','New',?,?)").run(Date.now()-20*3600000,Date.now()-20*3600000);
+assert.ok(!(await call('/queue',undefined,counter)).data.tickets.some(t=>t.items.length===0)); sqlite.prepare("DELETE FROM tickets WHERE proof='old'").run();
 // Popular dishes come from real tickets only
 const freshCache=()=>{env.DB={...env.DB};};
 assert.deepEqual((await call('/menu')).data.popular,[]);
@@ -145,8 +183,8 @@ assert.equal((await call('/intake',{open:false},counter)).r.status,200);
 assert.equal((await call('/order',{...order,receipt:'e'.repeat(48)})).r.status,409);
 assert.equal((await call('/order',order)).data.id,created.data.id,'Accepted receipt retries work while paused');
 await call('/intake',{open:true},counter);
-sqlite.prepare('UPDATE service SET last_kitchen=0').run();
-assert.equal((await call('/menu')).data.open,false);
+sqlite.prepare('UPDATE service SET last_staff=last_staff-7*3600000').run();
+assert.equal((await call('/menu')).data.open,false,'Ordering ends hours after the last staff screen closed');
 assert.equal((await call('/qr.svg?table=1',undefined,manager)).r.status,200);
 assert.equal((await call('/qr.svg?table=11',undefined,manager)).r.status,400);
 // The number of tables is a setting. The upgrade keeps orders, calls and printed codes.
