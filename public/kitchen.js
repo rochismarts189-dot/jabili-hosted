@@ -25,6 +25,10 @@ const next = {
   Preparing: ["Ready", "Mark ready"],
   Ready: ["Served", "Mark served"],
 };
+// The manager's order desk shares this board: orders are checked there and leave as a printed KOT.
+const desk = document.body.classList.contains("desk"),
+  pageTitle = document.title;
+if (desk) next.New = ["Preparing", "Print KOT & send to kitchen"];
 const actions = $(".actions"),
   error = $("#error");
 async function api(path, data) {
@@ -164,7 +168,7 @@ function render() {
     )
     .join("");
   const attention = waiting + calls.length;
-  document.title = (attention ? "(" + attention + " new) " : "") + "Jabili · Kitchen";
+  document.title = (attention ? "(" + attention + " new) " : "") + pageTitle;
   $("#tableTotal").textContent = new Set(active.map(t => t.seat)).size;
   const selected = list.filter((t) => !seat || t.seat === seat);
   const by = (f) =>
@@ -198,8 +202,8 @@ function render() {
       .map((t) => {
         const action = next[t.state];
         return `<article class="${t.state}"><div class="head"><div><span class="state">${t.state}</span><strong>Table ${String(t.seat).padStart(2, "0")}</strong></div><div class="right">#${t.id}<br>${action ? '<time data-time="' + t.placed + '"></time>' : new Date(t.updated).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</div></div>
- <div class="body">${t.items.map((i) => `<div class="item"><b>${i.qty}×</b><div>${esc(i.name)}${i.option ? " · " + esc(i.option) : ""}<small>${esc(i.category)} ${esc(i.sub)}</small></div></div>`).join("")}${t.note ? "<p><strong>Guest note</strong><br>" + esc(t.note) + "</p>" : ""}</div>
- <div class="foot">${action ? `${t.state !== "Ready" ? '<button data-id="' + t.id + '" data-to="Declined">Decline</button>' : ""}<button class="go" data-id="${t.id}" data-to="${action[0]}">${action[1]}</button>` : "<small>" + t.state + " · ₹" + t.total + "</small>"}</div></article>`;
+ <div class="body">${t.items.map((i) => `<div class="item"><b>${i.qty}×</b><div>${esc(i.name)}${i.option ? " · " + esc(i.option) : ""}<small>${esc(i.category)} ${esc(i.sub)}</small></div></div>`).join("")}${t.note ? "<p><strong>Guest note</strong><br>" + esc(t.note) + "</p>" : ""}${desk && action ? '<div class="total">Total ₹' + t.total + "</div>" : ""}</div>
+ <div class="foot">${action ? `${t.state !== "Ready" ? '<button data-id="' + t.id + '" data-to="Declined">Decline</button>' : ""}<button class="go" data-id="${t.id}" data-to="${action[0]}">${action[1]}</button>` : "<small>" + t.state + " · ₹" + t.total + "</small>"}${desk && t.state === "New" ? "" : `<button class="kot" data-kot="${t.id}">${kot.label(t)}</button>`}</div></article>`;
       })
       .join("") ||
     '<div class="empty"><img width="58" src="/moon.svg" alt="">' +
@@ -257,6 +261,8 @@ async function refresh() {
     )
       chime();
     stayAwake();
+    // Printing can hold the page, so finish this check first.
+    setTimeout(() => kot.arrivals(list));
   } catch (e) {
     online = false;
     $("#sync").textContent = "Offline · reconnecting";
@@ -273,6 +279,7 @@ async function change(path, body, button) {
   error.textContent = "";
   try {
     await api(path, body);
+    return true;
   } catch (e) {
     error.textContent = e.message;
   } finally {
@@ -282,7 +289,7 @@ async function change(path, body, button) {
 }
 $("#intake").onclick = (e) =>
   change("/intake", { open: !open }, e.currentTarget);
-document.addEventListener("click", (e) => {
+document.addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   const { view, seat: s, id, to, attend } = b.dataset;
@@ -308,10 +315,12 @@ document.addEventListener("click", (e) => {
       )
     )
       return;
-    change("/advance", { id: t.id, from: t.state, to }, b);
+    const sent = await change("/advance", { id: t.id, from: t.state, to }, b);
+    // Print only once the order is ours, so two screens never print the same new order.
+    if (sent && desk && to === "Preparing") kot.issue(t);
   }
 });
-refresh();
+document.addEventListener("DOMContentLoaded", refresh);
 setInterval(() => {
   if (started || $("#auth").hidden) refresh();
 }, 4000);

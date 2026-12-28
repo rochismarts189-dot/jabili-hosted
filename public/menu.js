@@ -131,7 +131,7 @@ function thumb(d) {
 }
 function picture(d, full = false) {
   if (!hasPhoto(d) || (d.type === "m" && filter === "n")) return "";
-  const note = d.image ? "" : "AI illustration";
+  const note = d.image ? "" : "Serving suggestion";
   return `<span class="frame"><img loading="${full ? "eager" : "lazy"}" decoding="async" src="${photo(d)}" alt="${esc(dishName(d))}">${note ? "<small>" + note + (full ? " · Serving may vary" : "") + "</small>" : ""}</span>`;
 }
 function gallery(matches) {

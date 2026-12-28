@@ -2,7 +2,7 @@ import { handleAPI } from './backend.js';
 import assets from './assets.js';
 import { handleDataBridge } from './data-bridge.js';
 
-const aliases = { '/': '/index.html', '/admin': '/admin.html', '/kitchen': '/kitchen.html', '/tables': '/tables.html', '/staff': '/staff.html' };
+const aliases = { '/': '/index.html', '/admin': '/admin.html', '/kitchen': '/kitchen.html', '/orders': '/orders.html', '/tables': '/tables.html', '/staff': '/staff.html' };
 export default {
   async fetch(request, env) {
     try {

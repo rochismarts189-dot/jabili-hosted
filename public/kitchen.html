@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/kitchen.css" />
     <link rel="icon" href="/moon.svg" />
     <script defer src="/kitchen.js"></script>
+    <script defer src="/kot.js"></script>
   </head>
   <body>
     <header>
@@ -43,6 +44,15 @@
         <div id="filters"></div>
       </div>
       <button id="soundPrompt" hidden>Order sound is off · Tap to turn it on</button>
+      <details id="kotSetup">
+        <summary>KOT printing · <span id="kotState">Manual</span></summary>
+        <div class="kot-options">
+          <label><input type="checkbox" id="kotAuto" /> Print new orders automatically on this device</label>
+          <label>Paper width <select id="kotPaper"><option value="80">80 mm (3 inch)</option><option value="58">58 mm (2 inch)</option></select></label>
+          <button id="kotTest">Print a test KOT</button>
+        </div>
+        <p id="kotNote" role="status">Turn on automatic printing only on the device connected to the kitchen printer.</p>
+      </details>
       <div id="calls" aria-label="Table requests" aria-live="polite"></div>
       <div id="seats" aria-label="Filter by table"></div>
       <div id="announce" aria-live="polite"></div>

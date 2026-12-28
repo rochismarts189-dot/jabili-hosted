@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Jabili · Order desk</title>
+    <link rel="stylesheet" href="/kitchen.css" />
+    <link rel="icon" href="/moon.svg" />
+    <script defer src="/kitchen.js"></script>
+    <script defer src="/kot.js"></script>
+  </head>
+  <body class="desk">
+    <header>
+      <div class="brand">
+        <img width="42" src="/moon.svg" alt="" />JABILI <span>Order desk</span>
+      </div>
+      <div class="actions" hidden>
+        <span id="sync" role="status"></span
+        ><a href="/admin">Manager workspace</a
+        ><button id="sound">Sound off</button
+        ><button id="intake">Pause orders</button
+        ><button id="leave">Sign out</button>
+      </div>
+    </header>
+    <form id="auth" hidden>
+      <img src="/moon.svg" width="60" alt="" />
+      <h1>Order desk sign in</h1>
+      <p class="auth-copy">Check each new order, print its KOT and hand it to the kitchen.</p>
+      <label
+        >Manager or kitchen password<input
+          required
+          id="pass"
+          type="password"
+          autocomplete="current-password" /></label
+      ><button class="go">Open order desk</button>
+    </form>
+    <div role="alert" id="error"></div>
+    <main hidden>
+      <div class="top">
+        <div>
+          <div class="kicker">Manager &nbsp; / &nbsp; Srikakulam</div>
+          <h1>Order desk</h1>
+        </div>
+        <div id="filters"></div>
+      </div>
+      <button id="soundPrompt" hidden>Order sound is off · Tap to turn it on</button>
+      <details id="kotSetup">
+        <summary>KOT printing · <span id="kotState"></span></summary>
+        <div class="kot-options">
+          <label>Paper width <select id="kotPaper"><option value="80">80 mm (3 inch)</option><option value="58">58 mm (2 inch)</option></select></label>
+          <button id="kotTest">Print a test KOT</button>
+        </div>
+        <p id="kotNote" role="status">Connect the KOT printer to this device. Close the print window after each ticket: guests cannot order while it stays open.</p>
+      </details>
+      <div id="calls" aria-label="Table requests" aria-live="polite"></div>
+      <div id="seats" aria-label="Filter by table"></div>
+      <div id="announce" aria-live="polite"></div>
+      <div id="board"></div>
+      <div class="service-summary" aria-label="Service totals"><div><span>To check & print</span><b id="newTotal">0</b></div><div><span>Cooking now</span><b id="preparingTotal">0</b></div><div><span>Ready to serve</span><b id="readyTotal">0</b></div><div><span>Active tables</span><b id="tableTotal">0</b></div></div>
+      <div class="service-workflow" aria-label="Order workflow"><div><b>New</b><span>Check the order, then print its KOT</span></div><div><b>Preparing</b><span>Kitchen has the ticket. Mark ready when cooked</span></div><div><b>Ready</b><span>Food goes to the table</span></div><div><b>Served</b><span>Confirm delivery to the table</span></div></div>
+    </main>
+  </body>
+</html>

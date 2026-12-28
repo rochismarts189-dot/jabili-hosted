@@ -20,9 +20,7 @@ for (const name of fs.readdirSync('public/dishes')) {
 }
 fs.writeFileSync('worker/assets.js','export default '+JSON.stringify(assets));
 fs.mkdirSync('dist/server',{recursive:true});
-fs.mkdirSync('dist/.openai',{recursive:true});
 await build({entryPoints:['worker/index.js'],outfile:'dist/server/index.js',bundle:true,format:'esm',platform:'browser',target:'es2022',charset:'utf8',minify:true,legalComments:'none'});
-fs.copyFileSync('.openai/hosting.json','dist/.openai/hosting.json');
 const bytes=fs.readFileSync('dist/server/index.js');
 console.log(`Built cloud app with ${Object.keys(assets).length} assets. Worker gzip ${(gzipSync(bytes).length/1024/1024).toFixed(2)} MB.`);
 if(gzipSync(bytes).length>3*1024*1024) throw Error('Worker exceeds the free-plan compressed size budget');
