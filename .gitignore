@@ -7,3 +7,5 @@ dist/
 *.zip
 *.tar.gz
 worker/assets.js
+.vercel
+.dev.vars*

@@ -1,0 +1,24 @@
+{
+	"$schema": "https://unpkg.com/wrangler/config-schema.json",
+	"name": "jabili-restaurant",
+	"main": "cloudflare/index.js",
+	"compatibility_date": "2026-11-01",
+	"workers_dev": true,
+	"preview_urls": false,
+	"placement": {
+		"mode": "smart"
+	},
+	"build": {
+		"command": "node cloudflare/build.mjs"
+	},
+	"assets": {
+		"directory": "dist/static"
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "jabili-orders",
+			"database_id": "0931cd1d-99ce-4514-8594-f8bbfae84065"
+		}
+	]
+}
