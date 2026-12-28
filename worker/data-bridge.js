@@ -17,7 +17,7 @@ export async function handleDataBridge(request, env) {
       const prepared=statements.map(s=>{
         if(typeof s.sql!=='string'||s.sql.length>6000||!/^(SELECT|INSERT|UPDATE|DELETE)\b/i.test(s.sql.trim())||s.sql.includes(';')||!Array.isArray(s.args)||!['first','all','run'].includes(s.method))throw Error();
         // This bridge is restricted to the isolated Vercel demonstration tables.
-        if(/\b(?:menu|hidden|service|tickets|sessions|login_attempts)\b/i.test(s.sql))throw Error();
+        if(/\b(?:menu|hidden|service|tickets|sessions|login_attempts|calls)\b/i.test(s.sql))throw Error();
         return env.DB.prepare(s.sql).bind(...s.args);
       });
       let results;

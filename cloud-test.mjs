@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { handleAPI } from './worker/backend.js';
+import { handleDataBridge } from './worker/data-bridge.js';
 
 // Execute the real Worker API against SQLite through D1's asynchronous interface.
 const sqlite=new DatabaseSync(':memory:');
@@ -74,6 +75,12 @@ assert.equal((await call('/advance',{id:created.data.id,from:'Ready',to:'Served'
 // Waiter and bill calls
 assert.deepEqual((await call('/queue',undefined,chef)).data.calls,[],'Queue works before the calls migration');
 sqlite.exec(callsTable);
+// The Vercel bridge reaches only its own demo tables, never the restaurant's calls.
+sqlite.exec(readFileSync(new URL('./drizzle/0003_demo_calls.sql',import.meta.url),'utf8'));
+const bridgeSecret='test-only-bridge-secret-'.padEnd(40,'x');
+const bridge=async sql=>(await handleDataBridge(new Request('https://jabili.test/internal/data',{method:'POST',headers:{Authorization:'Bearer '+bridgeSecret},body:JSON.stringify({statements:[{sql,args:[],method:'all'}]})}),{...env,DATA_API_SECRET:bridgeSecret})).status;
+assert.equal(await bridge('SELECT * FROM demo_calls'),200);
+assert.equal(await bridge('SELECT * FROM calls'),400);
 assert.equal((await call('/call',{token:'1.forged',kind:'Waiter'})).r.status,403);
 assert.equal((await call('/call',{token,kind:'Pizza'})).r.status,400);
 const called=(await call('/call',{token,kind:'Waiter'})).data.calls;
