@@ -5,6 +5,7 @@ const $ = (s) => document.querySelector(s),
       .replaceAll("<", "&lt;")
       .replaceAll('"', "&quot;");
 let list = [],
+  tableCount = 10,
   calls = [],
   filter = "Active",
   seat = 0,
@@ -180,7 +181,7 @@ function render() {
         `<button data-view="${f}" aria-pressed="${filter === f}">${f} · ${by(f).length}</button>`,
     )
     .join("");
-  $("#seats").innerHTML = Array.from({ length: 11 }, (_, i) => {
+  $("#seats").innerHTML = Array.from({ length: Math.max(tableCount, ...active.map((t) => t.seat)) + 1 }, (_, i) => {
     const count = active.filter((t) => !i || i === t.seat).length;
     return `<button aria-pressed="${seat === i}" data-seat="${i}">${i ? "T" + String(i).padStart(2, "0") : "All tables"}${count ? "<b>" + count + "</b>" : ""}</button>`;
   }).join("");
@@ -241,8 +242,9 @@ async function refresh() {
     clock = result.now - Date.now();
     list = result.tickets;
     calls = result.calls;
+    tableCount = result.seats || tableCount;
     open = result.open;
-    const key = JSON.stringify([open, list, calls]);
+    const key = JSON.stringify([open, list, calls, tableCount]);
     if (key !== version) {
       version = key;
       render();

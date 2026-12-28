@@ -30,9 +30,10 @@ if grep -q '"database_id"' wrangler.jsonc; then echo "  Already added."; else
   wr d1 create jabili-orders --location apac --binding DB --update-config || stop "The database was not created. Send the message above to your developer."
   grep -q '"database_id"' wrangler.jsonc || stop "The database is not linked yet. Contact your developer."
 fi
-tables=$(wr d1 execute jabili-orders --remote --json --command "SELECT name FROM sqlite_master WHERE type='table'" 2>&1) || stop "Could not reach the database. Run this again."
+tables=$(wr d1 execute jabili-orders --remote --json --command "SELECT name,sql FROM sqlite_master WHERE type='table'" 2>&1) || stop "Could not reach the database. Run this again."
 [[ $tables == *'"tickets"'* ]] || wr d1 execute jabili-orders --remote --yes --file drizzle/0000_restaurant.sql >/dev/null || stop "The tables were not created. Contact your developer."
 [[ $tables == *'"calls"'* ]] || wr d1 execute jabili-orders --remote --yes --file drizzle/0002_calls.sql >/dev/null || stop "The tables were not created. Contact your developer."
+[[ $tables == *"seats INTEGER"* ]] || wr d1 execute jabili-orders --remote --yes --file drizzle/0004_table_count.sql >/dev/null || stop "The tables were not updated. Contact your developer."
 echo "  Tables are ready."
 
 echo; echo "Step 3 of 4: publish the site"

@@ -12,7 +12,7 @@ const hash = async (s) => hex(await crypto.subtle.digest('SHA-256', encoder.enco
 const random = (n = 32) => hex(crypto.getRandomValues(new Uint8Array(n)));
 const today = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
 const transitions = { New: ['Preparing', 'Declined'], Preparing: ['Ready', 'Declined'], Ready: ['Served'], Served: [], Declined: [] };
-const routes = new Set(['/healthz','/session','/login','/logout','/menu','/changes','/order','/track','/call','/calls','/attend','/queue','/intake','/advance','/today','/links','/draft','/save','/publish','/upload','/ocr','/qr.svg','/qr.png','/tables.zip']);
+const routes = new Set(['/healthz','/session','/login','/logout','/menu','/changes','/order','/track','/call','/calls','/attend','/queue','/intake','/advance','/today','/seats','/links','/draft','/save','/publish','/upload','/ocr','/qr.svg','/qr.png','/tables.zip']);
 const initialized = new WeakMap();
 const popularity = new WeakMap();
 // Dishes guests really ordered: on at least 3 separate tickets in 30 days. Recounted every 10 minutes.
@@ -111,21 +111,20 @@ export async function handleAPI(request, env) {
     await initialize(db, env.DEMO_MODE === 'true');
     const getMenu = () => first('SELECT draft,live,rev FROM menu WHERE id=1');
     const hidden = async () => (await all('SELECT id FROM hidden WHERE day=? ORDER BY id', today())).map(r => r.id);
-    const getService = () => first('SELECT open,last_kitchen FROM service WHERE id=1');
+    const getService = async () => { const s = await first('SELECT * FROM service WHERE id=1'); return {...s, seats:s.seats ?? 10}; };
     const isOpen = s => !!s.open && s.last_kitchen > Date.now()-45000;
     const visible = async (menu) => { const off = new Set(await hidden()); return JSON.parse(menu.live || '[]').filter(d => !off.has(d.id)); };
-    const tableTokens = async () => {
+    const tableToken = async i => {
       if (!env.TABLES_SECRET || env.TABLES_SECRET.length < 24) fail('Table codes have not been configured.',503);
       const key = await crypto.subtle.importKey('raw',encoder.encode(env.TABLES_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);
-      return await Promise.all(Array.from({length:10}, async (_,i) => {
-        const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key,encoder.encode('table/'+(i+1))));
-        const tag = btoa(String.fromCharCode(...signature)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','').slice(0,13);
-        return (i+1)+'.'+tag;
-      }));
+      const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key,encoder.encode('table/'+i)));
+      return i+'.'+btoa(String.fromCharCode(...signature)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','').slice(0,13);
     };
     const origin = env.PUBLIC_URL ? new URL(env.PUBLIC_URL).origin : url.origin;
-    const tableLinks = async () => (await tableTokens()).map(t => origin+'/?t='+t);
-    const tableOf = async t => { if(typeof t!=='string'||!/^(10|[1-9])\.[A-Za-z0-9_-]{13}$/.test(t)) return undefined; const idx = (await tableTokens()).indexOf(t); return idx < 0 ? undefined : idx+1; };
+    const tableLink = async i => origin+'/?t='+await tableToken(i);
+    const tableLinks = async () => Promise.all(Array.from({length:(await getService()).seats}, (_,i) => tableLink(i+1)));
+    // Codes stay the same when the number of tables changes. Codes above that number stop working.
+    const tableOf = async t => { const i = typeof t==='string' ? Number(t.match(/^([1-9]\d{0,2})\.[A-Za-z0-9_-]{13}$/)?.[1]) : 0; return i && i<=(await getService()).seats && await tableToken(i)===t ? i : undefined; };
     const version = async (menu) => await hash(JSON.stringify([menu.rev,await hidden(),isOpen(await getService())]));
     if (!post && path === '/changes') { const menu=await getMenu(); return send({ version: await version(menu) }); }
     if (!post && path === '/menu') {
@@ -188,7 +187,8 @@ export async function handleAPI(request, env) {
       const tickets=await all("SELECT * FROM tickets WHERE state IN ('New','Preparing','Ready') OR updated>? ORDER BY placed,id",now-12*3600000);
       // Orders must keep flowing even if the calls table has not been created yet.
       const calls=await all('SELECT seat,kind,placed FROM calls WHERE done IS NULL ORDER BY placed').catch(()=>[]);
-      return send({open:isOpen(await getService()),tickets:tickets.map(cleanTicket),calls,now});
+      const service=await getService();
+      return send({open:isOpen(service),seats:service.seats,tickets:tickets.map(cleanTicket),calls,now});
     }
     if(post && path==='/intake') { const b=await json(); if(typeof b.open!=='boolean') fail('Invalid action'); await run('UPDATE service SET open=? WHERE id=1',Number(b.open)); return send({open:isOpen(await getService())}); }
     if(post && path==='/advance') {
@@ -209,6 +209,10 @@ export async function handleAPI(request, env) {
       }
       return send({list,hidden:await hidden(),day:today()});
     }
+    if(post && path==='/seats') {
+      const b=await json(); if(!Number.isInteger(b.count)||b.count<1||b.count>100) fail('Choose between 1 and 100 tables');
+      await run('UPDATE service SET seats=? WHERE id=1',b.count); return send({links:await tableLinks()});
+    }
     if(!post && path==='/links') { const menu=await getMenu(); return send({links:await tableLinks(),origin,lan:false,live:!!menu.live}); }
     if(!post && path==='/draft') { const menu=await getMenu(); return send({rows:JSON.parse(menu.draft),rev:menu.rev,origin,links:await tableLinks(),local:false,published:!!menu.live}); }
     if(post && ['/save','/publish'].includes(path)) {
@@ -228,12 +232,12 @@ export async function handleAPI(request, env) {
     }
     if(post && path==='/ocr') return send({error:'Photo text extraction is unavailable on this host. Compare the source preview and enter one dish per line, ending with its price.'},422);
     if(!post && ['/qr.svg','/qr.png','/tables.zip'].includes(path)) {
-      const table=url.searchParams.get('table')||''; if(table&&!/^(10|[1-9])$/.test(table)) fail('Use table 1–10');
-      const links=await tableLinks();
-      const qr=i=>renderSVG(i?links[i-1]:origin+'/',{border:4,ecc:'M',boostEcc:false,pixelSize:24});
-      if(path==='/qr.svg') return new Response(qr(Number(table)),{headers:{'Content-Type':'image/svg+xml','Cache-Control':'no-store'}});
+      const table=url.searchParams.get('table')||''; const seats=(await getService()).seats;
+      if(table&&!(/^[1-9]\d{0,2}$/.test(table)&&Number(table)<=seats)) fail('Use table 1–'+seats);
+      const qr=link=>renderSVG(link,{border:4,ecc:'M',boostEcc:false,pixelSize:24});
+      if(path==='/qr.svg') return new Response(qr(table?await tableLink(Number(table)):origin+'/'),{headers:{'Content-Type':'image/svg+xml','Cache-Control':'no-store'}});
       if(path==='/qr.png') return send({error:'Use the SVG download or print table codes.'},422);
-      const zip=new JSZip(); links.forEach((link,i)=>zip.file('Jabili-Table-'+String(i+1).padStart(2,'0')+'.svg',qr(i+1)));
+      const links=await tableLinks(),zip=new JSZip(); links.forEach((link,i)=>zip.file('Jabili-Table-'+String(i+1).padStart(2,'0')+'.svg',qr(link)));
       zip.file('Addresses.txt',links.map((link,i)=>'Table '+(i+1)+'  '+link).join('\r\n'));
       return new Response(await zip.generateAsync({type:'uint8array'}),{headers:{'Content-Type':'application/zip','Content-Disposition':'attachment; filename=Jabili-Tables.zip','Cache-Control':'no-store'}});
     }

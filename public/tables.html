@@ -95,6 +95,32 @@
         letter-spacing: 0.17em;
         text-transform: uppercase;
       }
+      #count {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        margin: 0 0 14px;
+      }
+      #count input {
+        width: 90px;
+        font: inherit;
+        padding: 10px;
+        margin-left: 8px;
+        border: 0;
+      }
+      #countNote {
+        font-size: 15px;
+      }
+      #commands {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      #commands[hidden],
+      #count[hidden] {
+        display: none;
+      }
       @media print {
         body,
         main {
@@ -124,11 +150,16 @@
     <header>
       <h1>Table codes</h1>
       <p id="address">Checking the menu address…</p>
+      <form hidden id="count">
+        <label>Number of tables <input id="tables" type="number" min="1" max="100" required /></label>
+        <button>Update codes</button>
+        <span id="countNote" role="status"></span>
+      </form>
       <div hidden id="commands">
         <button data-mm="105mm 148mm">Print A6</button>
         <button data-mm="148mm 210mm">Print A5</button
-        ><a href="/tables.zip">Download SVG pack</a
-        ><button id="downloadPNGs">Download 10 PNGs</button
+        ><button data-pack="svg">Download SVGs</button
+        ><button data-pack="png">Download PNGs</button
         ><a href="/admin">Menu studio</a><a href="/kitchen">Kitchen</a>
       </div>
     </header>

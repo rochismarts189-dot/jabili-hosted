@@ -365,7 +365,9 @@ $("export").onclick = () => {
 };
 function qr() {
   const t = $("table").value;
-  if (t && !/^(10|[1-9])$/.test(t)) return;
+  $("table").max = links.length;
+  $("tableCount").textContent = links.length;
+  if (t && !(Number.isInteger(+t) && +t >= 1 && +t <= links.length)) return;
   $("table").value = t;
   const q = t ? "?table=" + t : "";
   $("fallback").textContent = t ? links[+t - 1] : origin + "/";
