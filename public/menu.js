@@ -317,6 +317,7 @@ function render() {
   overview.innerHTML = `<div><span class="eyebrow">Find your favourite</span><h2>${term ? (close && matches.length ? "Close matches" : "Search results") : "Our menu"}</h2><p>${matches.length} ${matches.length === 1 ? "dish" : "dishes"} · ${groups.length} ${groups.length === 1 ? "category" : "categories"}</p></div><label class="category-jump">Browse a category<select aria-label="Jump to category"><option value="">Choose a category</option>${groups.map((g, i) => `<option value="${i}">${esc(heading(g))} (${matches.filter(d => d.category === g).length})</option>`).join("")}</select></label>`;
   overview.querySelector("select").onchange = (e) => { if (e.target.value !== "") jump(Number(e.target.value)); };
   book.prepend(overview);
+  if (!term) effects.reveal(book);
   update();
   sync();
 }
@@ -442,6 +443,7 @@ function add(d, v) {
   if (c) c.qty = Math.min(99, c.qty + 1);
   else cart.push({ id: d.id, option: v?.name || "", qty: 1 });
   update();
+  effects.added(d.id);
   if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
     $("#dock").animate(
       [
@@ -709,17 +711,37 @@ function statusBar() {
 function showOrders() {
   show(
     "Table " + seat + " · Orders",
-    '<div id="tickets"></div><button id="backMenu" class="primary">Back to menu</button>',
+    '<div id="tickets"></div><button id="backMenu" class="primary">Back to menu</button><button id="orderSound"></button>',
   );
+  const soundLabel = () =>
+    ($("#orderSound").textContent = moments.on
+      ? "Order sounds are on · Turn off"
+      : "Order sounds are off · Turn on");
+  soundLabel();
+  $("#orderSound").onclick = () => {
+    moments.toggle();
+    soundLabel();
+  };
   $("#backMenu").onclick = () => dlg.close();
   drawHistory();
+}
+const stages = ["New", "Preparing", "Ready", "Served"];
+function progress(state) {
+  const at = stages.indexOf(state);
+  if (at < 0) return "";
+  return `<ol class="steps" aria-label="Order progress">${["Sent", "Cooking", "Ready", "Served"]
+    .map(
+      (name, i) =>
+        `<li${i <= at ? ' class="done"' : ""}${i === at ? ' aria-current="step"' : ""}>${name}</li>`,
+    )
+    .join("")}</ol>`;
 }
 function drawHistory() {
   if (!$("#tickets")) return;
   $("#tickets").innerHTML = historyList
     .map(
       (t) =>
-        `<div class="receipt"><strong>#${t.id} · ${labelFor[t.state]}</strong>${t.items.map((i) => "<div>" + i.qty + " × " + lineName(i) + "</div>").join("")}<small>${esc(t.note)}</small><b>${money(t.total)}</b></div>`,
+        `<div class="receipt"><strong>#${t.id} · ${labelFor[t.state]}</strong>${progress(t.state)}${t.items.map((i) => "<div>" + i.qty + " × " + lineName(i) + "</div>").join("")}<small>${esc(t.note)}</small><b>${money(t.total)}</b></div>`,
     )
     .join("");
 }
@@ -806,6 +828,11 @@ async function poll() {
           Object.assign(t, fresh);
           remember();
           drawHistory();
+          moments.play(t);
+          const b = $("#tracker");
+          b.classList.remove("changed");
+          void b.offsetWidth;
+          b.classList.add("changed");
         }
       }),
     );
