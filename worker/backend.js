@@ -14,9 +14,11 @@ const today = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
 const transitions = { New: ['Preparing', 'Declined'], Preparing: ['Ready', 'Declined'], Ready: ['Served'], Served: [], Declined: [] };
 const routes = new Set(['/healthz','/session','/login','/logout','/menu','/changes','/order','/track','/call','/calls','/attend','/queue','/intake','/advance','/today','/seats','/links','/draft','/save','/publish','/upload','/ocr','/qr.svg','/qr.png','/tables.zip']);
 const initialized = new WeakMap();
+// These read everything they need in one database trip, and only fill an empty database when they find one.
+const quick = new Set(['/menu','/changes','/order','/track','/call','/calls','/queue','/advance']);
 const popularity = new WeakMap();
 // Dishes guests really ordered: on at least 3 separate tickets in 30 days. Recounted every 10 minutes.
-async function popularDishes(db, rows) {
+async function popularDishes(db) {
   let known = popularity.get(db);
   if (!known || known.at < Date.now() - 600000) {
     try {
@@ -25,7 +27,7 @@ async function popularDishes(db, rows) {
     } catch (e) { console.error('Popular dishes unavailable', e?.message); known = { at: Date.now(), list: [] }; }
     popularity.set(db, known);
   }
-  return known.list.map(p => rows.find(d => d.name === p.name && d.category === p.category)?.id).filter(Boolean);
+  return known.list;
 }
 async function initialize(db, demo = false) {
   if (!initialized.has(db)) initialized.set(db, db.batch([
@@ -75,7 +77,7 @@ export async function handleAPI(request, env) {
       while (true) { const {done,value} = await reader.read(); if (done) break; size += value.byteLength; if (size > limit) { await reader.cancel(); fail('File too large', 413); } chunks.push(value); }
       const bytes = new Uint8Array(size); let offset = 0; for (const chunk of chunks) { bytes.set(chunk,offset); offset += chunk.byteLength; } return bytes;
     };
-    const json = async () => { try { const value=JSON.parse(new TextDecoder().decode(await body(['/order','/track','/login','/call','/calls'].includes(path) ? 48000 : 10000000))); if(!value||typeof value!=='object'||Array.isArray(value)) fail('Invalid request data'); return value; } catch(e) { if(e.status) throw e; fail('Invalid request data'); } };
+    const json = async () => { try { const value=JSON.parse(new TextDecoder().decode(await body(['/order','/track','/login','/call','/calls','/advance'].includes(path) ? 48000 : 10000000))); if(!value||typeof value!=='object'||Array.isArray(value)) fail('Invalid request data'); return value; } catch(e) { if(e.status) throw e; fail('Invalid request data'); } };
 
     if (!post && path === '/healthz') {
       // Verify migration-owned tables rather than reporting a database-only ping.
@@ -84,7 +86,10 @@ export async function handleAPI(request, env) {
       return send({ ok: true, storage: 'D1' });
     }
     const token = request.headers.get('Cookie')?.match(/(?:^|;\s*)jabili=([a-f0-9]{64})(?:;|$)/)?.[1];
-    const session = token ? await first('SELECT role FROM sessions WHERE token=? AND expires>?', await hash(token), Date.now()) : null;
+    const pass = [token ? await hash(token) : '', Date.now()];
+    // These two check the sign-in as part of their own work, below.
+    const board = path === '/queue' || path === '/advance';
+    const session = token && !board ? await first('SELECT role FROM sessions WHERE token=? AND expires>?', ...pass) : null;
     const role = session?.role || null, staff = !!role, manager = role === 'manager';
     if (!post && path === '/session') return send({ role });
     if (post && path === '/login') {
@@ -108,12 +113,23 @@ export async function handleAPI(request, env) {
       return send({ ok: true },200,{ 'Set-Cookie':'jabili=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0' });
     }
     // Seed data is runtime content; schema changes belong to deployment migrations.
-    await initialize(db, env.DEMO_MODE === 'true');
+    const prepare = () => initialize(db, env.DEMO_MODE === 'true');
+    if (!quick.has(path)) await prepare();
+    const sql = (text, ...args) => db.prepare(text).bind(...args);
+    const together = async (...list) => (await db.batch(list)).map(r => r.results);
+    // The menu, today's unavailable dishes and the service settings, plus anything else asked for, in one trip.
+    const load = async (columns, ...extra) => {
+      const read = () => together(sql(`SELECT ${columns} FROM menu WHERE id=1`), sql('SELECT id FROM hidden WHERE day=? ORDER BY id', today()), sql('SELECT * FROM service WHERE id=1'), ...extra);
+      let found = await read();
+      if (!found[0][0] || !found[2][0]) { await prepare(); found = await read(); }
+      const [[menu], off, [service], ...rest] = found;
+      return { menu, off: off.map(r => r.id), service: { ...service, seats: service.seats ?? 10 }, rest };
+    };
     const getMenu = () => first('SELECT draft,live,rev FROM menu WHERE id=1');
     const hidden = async () => (await all('SELECT id FROM hidden WHERE day=? ORDER BY id', today())).map(r => r.id);
     const getService = async () => { const s = await first('SELECT * FROM service WHERE id=1'); return {...s, seats:s.seats ?? 10}; };
     const isOpen = s => !!s.open && s.last_kitchen > Date.now()-45000;
-    const visible = async (menu) => { const off = new Set(await hidden()); return JSON.parse(menu.live || '[]').filter(d => !off.has(d.id)); };
+    const visible = (menu, off) => { const gone = new Set(off); return JSON.parse(menu.live || '[]').filter(d => !gone.has(d.id)); };
     const tableToken = async i => {
       if (!env.TABLES_SECRET || env.TABLES_SECRET.length < 24) fail('Table codes have not been configured.',503);
       const key = await crypto.subtle.importKey('raw',encoder.encode(env.TABLES_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);
@@ -124,26 +140,31 @@ export async function handleAPI(request, env) {
     const tableLink = async i => origin+'/?t='+await tableToken(i);
     const tableLinks = async () => Promise.all(Array.from({length:(await getService()).seats}, (_,i) => tableLink(i+1)));
     // Codes stay the same when the number of tables changes. Codes above that number stop working.
-    const tableOf = async t => { const i = typeof t==='string' ? Number(t.match(/^([1-9]\d{0,2})\.[A-Za-z0-9_-]{13}$/)?.[1]) : 0; return i && i<=(await getService()).seats && await tableToken(i)===t ? i : undefined; };
-    const version = async (menu) => await hash(JSON.stringify([menu.rev,await hidden(),isOpen(await getService())]));
-    if (!post && path === '/changes') { const menu=await getMenu(); return send({ version: await version(menu) }); }
+    const signedTable = async t => { const i = typeof t==='string' ? Number(t.match(/^([1-9]\d{0,2})\.[A-Za-z0-9_-]{13}$/)?.[1]) : 0; return i && await tableToken(i)===t ? i : undefined; };
+    const version = ({ menu, off, service }) => hash(JSON.stringify([menu.rev,off,isOpen(service)]));
+    if (!post && path === '/changes') return send({ version: await version(await load('rev')) });
     if (!post && path === '/menu') {
-      const menu = await getMenu(), preview = !menu.live || (manager && url.searchParams.has('preview'));
-      const rows = preview ? JSON.parse(menu.draft) : await visible(menu);
+      const drafting = manager && url.searchParams.has('preview');
+      const [now, ordered, table] = await Promise.all([load(drafting ? 'rev,live,draft' : 'rev,live,CASE WHEN live IS NULL THEN draft END AS draft'), popularDishes(db), signedTable(url.searchParams.get('t'))]);
+      const { menu, off, service } = now, preview = !menu.live || drafting;
+      const rows = preview ? JSON.parse(menu.draft) : visible(menu, off);
+      const popular = ordered.map(p => rows.find(d => d.name === p.name && d.category === p.category)?.id).filter(Boolean);
       const references = Object.fromEntries(rows.filter(d => art[d.id]?.name === d.name && art[d.id]?.category === d.category && !d.image).map(d => [d.id,d.name]));
-      return send({ rows,references, popular: preview ? [] : await popularDishes(db, rows), version:await version(menu), preview, seat: preview ? undefined : await tableOf(url.searchParams.get('t')), open:!preview && isOpen(await getService()) });
+      return send({ rows,references, popular: preview ? [] : popular, version:await version(now), preview, seat: !preview && table <= service.seats ? table : undefined, open:!preview && isOpen(service) });
     }
     if (post && ['/order','/track'].includes(path)) {
-      const b=await json(), seat=await tableOf(b.token);
+      const b=await json(), seat=await signedTable(b.token);
       if (!seat || typeof b.receipt !== 'string' || !/^[a-f0-9]{48}$/.test(b.receipt)) return send({error:'Scan the code on your table.'},403);
-      const proof=await hash(seat+':'+b.receipt), existing=await first('SELECT * FROM tickets WHERE proof=?',proof);
+      const proof=await hash(seat+':'+b.receipt), now=Date.now(), sent=sql('SELECT * FROM tickets WHERE proof=?',proof);
+      const { menu, off, service, rest:[[existing],[recent]] }=await load(path==='/track'?'id':'live',sent,sql('SELECT COUNT(*) AS n FROM tickets WHERE seat=? AND placed>?',seat,now-60000));
+      if(seat>service.seats) return send({error:'Scan the code on your table.'},403);
       if(path==='/track') return existing ? send(cleanTicket(existing)) : send({error:'No order found'},404);
       const stamp=await hash(JSON.stringify([b.items,b.note]));
       if(existing) return existing.stamp===stamp ? send(cleanTicket(existing)) : send({error:'Order already sent. Check its status.'},409);
-      if(!isOpen(await getService())) return send({error:'Ordering is paused. Please speak to staff.'},409);
-      const menu=await getMenu(); if(!menu.live) return send({error:'Menu not yet published.'},409);
+      if(!isOpen(service)) return send({error:'Ordering is paused. Please speak to staff.'},409);
+      if(!menu.live) return send({error:'Menu not yet published.'},409);
       if(!Array.isArray(b.items)||!b.items.length||b.items.length>50||typeof b.note!=='string'||b.note.length>180) return send({error:'Check quantities and note.'},400);
-      const rows=await visible(menu),items=[],seen=new Set(); let total=0,units=0;
+      const rows=visible(menu,off),items=[],seen=new Set(); let total=0,units=0;
       for(const item of b.items) {
         const d=rows.find(d=>d.id===item?.id), key=JSON.stringify([item?.id,item?.option]);
         if(!d?.available||seen.has(key)||!Number.isInteger(item.qty)||item.qty<1||item.qty>99) return send({error:'Item unavailable or invalid quantity. Refresh the menu.'},409);
@@ -156,24 +177,27 @@ export async function handleAPI(request, env) {
         items.push({name:d.name,sub:d.sub,category:d.category,option:item.option,price,qty:item.qty,type:v?.type||d.type});
       }
       if(units>99) return send({error:'Up to 99 portions per ticket.'},400);
-      const now=Date.now(),recent=await first('SELECT COUNT(*) AS n FROM tickets WHERE seat=? AND placed>?',seat,now-60000);
       if(recent.n>=12) return send({error:'Too many tickets. Ask staff or retry in one minute.'},429);
       // Unique receipt proof makes concurrent retries idempotent across Worker instances.
-      const inserted=await run("INSERT OR IGNORE INTO tickets(seat,proof,stamp,items,total,note,state,placed,updated) VALUES(?,?,?,?,?,?,'New',?,?)",seat,proof,stamp,JSON.stringify(items),total/100,b.note.trim(),now,now);
-      const ticket=await first('SELECT * FROM tickets WHERE proof=?',proof);
+      const [inserted,saved]=await db.batch([sql("INSERT OR IGNORE INTO tickets(seat,proof,stamp,items,total,note,state,placed,updated) VALUES(?,?,?,?,?,?,'New',?,?)",seat,proof,stamp,JSON.stringify(items),total/100,b.note.trim(),now,now),sent]);
+      const ticket=saved.results[0];
       if(ticket.stamp!==stamp) return send({error:'Order already sent. Check its status.'},409);
       return send(cleanTicket(ticket),inserted.meta.changes?201:200);
     }
     if (post && ['/call','/calls'].includes(path)) {
-      const b=await json(), seat=await tableOf(b.token);
+      const b=await json(), seat=await signedTable(b.token);
       if(!seat) return send({error:'Scan the code on your table.'},403);
+      const mine=sql('SELECT kind,placed,done FROM calls WHERE seat=? AND (done IS NULL OR done>?) ORDER BY placed',seat,Date.now()-300000);
+      const { service, rest:[before] }=await load('id',mine);
+      if(seat>service.seats) return send({error:'Scan the code on your table.'},403);
       if(path==='/call') {
         if(!['Waiter','Bill'].includes(b.kind)) fail('Choose waiter or bill');
-        if((await getService()).last_kitchen<=Date.now()-45000) return send({error:'Our staff screen is offline. Please ask a member of staff.'},409);
+        if(service.last_kitchen<=Date.now()-45000) return send({error:'Our staff screen is offline. Please ask a member of staff.'},409);
         // One row per table and kind, so tapping again never queues duplicates.
-        await run('INSERT INTO calls(seat,kind,placed,done) VALUES(?,?,?,NULL) ON CONFLICT(seat,kind) DO UPDATE SET placed=excluded.placed,done=NULL WHERE calls.done IS NOT NULL',seat,b.kind,Date.now());
+        const [,after]=await together(sql('INSERT INTO calls(seat,kind,placed,done) VALUES(?,?,?,NULL) ON CONFLICT(seat,kind) DO UPDATE SET placed=excluded.placed,done=NULL WHERE calls.done IS NOT NULL',seat,b.kind,Date.now()),mine);
+        return send({calls:after,now:Date.now()});
       }
-      return send({calls:await all('SELECT kind,placed,done FROM calls WHERE seat=? AND (done IS NULL OR done>?) ORDER BY placed',seat,Date.now()-300000),now:Date.now()});
+      return send({calls:before,now:Date.now()});
     }
     if (path.startsWith('/media/') && !post) {
       if(!/^\/media\/[a-f0-9-]{36}\.webp$/.test(path)) return send({error:'Image not found'},404);
@@ -181,21 +205,26 @@ export async function handleAPI(request, env) {
       const object=await env.BUCKET?.get(path.slice(1));
       return object ? new Response(object.body,{headers:{'Content-Type':'image/webp','Cache-Control':'public,max-age=3600','X-Content-Type-Options':'nosniff'}}) : send({error:'Image not found'},404);
     }
-    if(!staff) return send({error:'Sign in to continue'},401);
-    if(!post && path==='/queue') {
-      const now=Date.now(); await run('UPDATE service SET last_kitchen=? WHERE id=1 AND last_kitchen<?',now,now-10000);
-      const tickets=await all("SELECT * FROM tickets WHERE state IN ('New','Preparing','Ready') OR updated>? ORDER BY placed,id",now-12*3600000);
+    // The staff board checks the sign-in and does its work in the same trip. Nothing changes unless the sign-in is valid.
+    const signedIn = 'EXISTS(SELECT 1 FROM sessions WHERE token=? AND expires>?)', who = sql('SELECT role FROM sessions WHERE token=? AND expires>?', ...pass);
+    if(!post && path==='/queue' && token) {
+      const now=Date.now(), seen=sql('UPDATE service SET last_kitchen=? WHERE id=1 AND last_kitchen<? AND '+signedIn,now,now-10000,...pass);
+      const live=sql("SELECT * FROM tickets WHERE state IN ('New','Preparing','Ready') OR updated>? ORDER BY placed,id",now-12*3600000);
+      const read=()=>together(who,seen,live,sql('SELECT * FROM service WHERE id=1'));
       // Orders must keep flowing even if the calls table has not been created yet.
-      const calls=await all('SELECT seat,kind,placed FROM calls WHERE done IS NULL ORDER BY placed').catch(()=>[]);
-      const service=await getService();
-      return send({open:isOpen(service),seats:service.seats,tickets:tickets.map(cleanTicket),calls,now});
+      let [[[valid],,tickets,[service]],calls]=await Promise.all([read(),all('SELECT seat,kind,placed FROM calls WHERE done IS NULL ORDER BY placed').catch(()=>[])]);
+      if(!valid) return send({error:'Sign in to continue'},401);
+      if(!service) { await prepare(); [,,tickets,[service]]=await read(); }
+      return send({open:isOpen(service),seats:service.seats ?? 10,tickets:tickets.map(cleanTicket),calls,now});
     }
-    if(post && path==='/intake') { const b=await json(); if(typeof b.open!=='boolean') fail('Invalid action'); await run('UPDATE service SET open=? WHERE id=1',Number(b.open)); return send({open:isOpen(await getService())}); }
-    if(post && path==='/advance') {
+    if(post && path==='/advance' && token) {
       const b=await json(); if(!Number.isSafeInteger(b.id)||!Object.hasOwn(transitions,b.from)||!transitions[b.from].includes(b.to)) fail('Invalid action');
-      const changed=await run('UPDATE tickets SET state=?,updated=? WHERE id=? AND state=?',b.to,Date.now(),b.id,b.from);
+      const [valid,changed]=await db.batch([who,sql('UPDATE tickets SET state=?,updated=? WHERE id=? AND state=? AND '+signedIn,b.to,Date.now(),b.id,b.from,...pass)]);
+      if(!valid.results.length) return send({error:'Sign in to continue'},401);
       return changed.meta.changes ? send({ok:true}) : send({error:'This ticket has already changed.'},409);
     }
+    if(!staff) return send({error:'Sign in to continue'},401);
+    if(post && path==='/intake') { const b=await json(); if(typeof b.open!=='boolean') fail('Invalid action'); await run('UPDATE service SET open=? WHERE id=1',Number(b.open)); return send({open:isOpen(await getService())}); }
     if(post && path==='/attend') {
       const b=await json(); if(!Number.isInteger(b.seat)||!['Waiter','Bill'].includes(b.kind)||!Number.isSafeInteger(b.placed)) fail('Invalid action');
       const changed=await run('UPDATE calls SET done=? WHERE seat=? AND kind=? AND placed=? AND done IS NULL',Date.now(),b.seat,b.kind,b.placed);

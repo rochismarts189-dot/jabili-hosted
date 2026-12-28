@@ -61,7 +61,7 @@ header {
   letter-spacing: 5px;
 }
 .brand img {
-  filter: brightness(1.55);
+  height: auto;
 }
 .brand span {
   font: italic 22px Georgia;
@@ -338,6 +338,11 @@ h1 { font-size: 32px; margin: 4px 0 12px; }
 .call span { flex: 1; font-weight: 600; }
 .call time { color: #6b5a33; font-size: 14px; white-space: nowrap; }
 .call .go { background: #173f30; }
+.call button { white-space: nowrap; }
+@media (max-width: 700px) {
+  .call { display: grid; grid-template-columns: 1fr auto; gap: 1px 12px; padding: 12px 12px 12px 14px; }
+  .call button { grid-area: 1 / 2 / 4 / 3; align-self: center; }
+}
 
 /* Kitchen order tickets */
 #kotSetup { margin: 0 0 14px; border: 1px solid #d3decf; border-radius: 9px; background: white; }
@@ -358,6 +363,7 @@ h1 { font-size: 32px; margin: 4px 0 12px; }
 #kot.w58 section { padding: 3mm; }
 #kot header { all: unset; display: block; text-align: center; }
 #kot header b { display: block; font-size: 20px; letter-spacing: 4px; }
+#kot header svg { display: block; width: 32mm; height: 23.5mm; margin: 0 auto 1mm; fill: #000; }
 #kot header span { font-size: 12px; }
 #kot em { display: block; margin-top: 6px; border: 2px solid #000; text-align: center; font: 700 17px Arial, Helvetica, sans-serif; letter-spacing: 3px; }
 #kot .where { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; margin-top: 8px; padding-top: 6px; border-top: 2px solid #000; }
@@ -384,4 +390,63 @@ h1 { font-size: 32px; margin: 4px 0 12px; }
 /* Manager order desk */
 .actions a { padding: 11px 14px; color: inherit; font-weight: 600; }
 .body .total { padding-top: 14px; font-weight: 700; font-size: 18px; }
-@media screen { .desk #kotNote { background: transparent; } }
+@media screen {
+  .desk { background: #f7f2e6; }
+  .desk #kotNote { background: transparent; }
+  .desk > header { padding: 14px 4vw; background: radial-gradient(120% 200% at 85% 0, #22604e, #123c30 55%, #0c2b23); border-bottom: 2px solid #d9b36c; }
+  .desk .brand { color: #f3d69b; }
+  .desk .brand span { color: #fbf3e1; border-color: #f3d69b66; }
+  .desk .actions button, .desk .actions a { display: grid; place-items: center; min-height: 44px; padding: 0 14px; border: 1px solid #f3d69b59; border-radius: 10px; background: #ffffff0f; color: #fbf3e1; text-align: center; text-decoration: none; white-space: nowrap; }
+  .desk .actions a { display: flex; justify-content: center; gap: .3em; }
+  .desk #sync:not(.off) { width: auto; padding: 6px 12px; border-radius: 20px; background: #0a271f; font-weight: 600; white-space: nowrap; }
+  .desk #sync.off { border-radius: 10px; }
+  .desk h1 { color: #14382d; }
+  .desk .top { margin-bottom: 14px; }
+  .desk #filters { margin: 0; }
+
+  /* Counts and filters in one row */
+  .desk #filters { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .desk #filters button { min-width: 104px; padding: 9px 4px; border: 1px solid #e2d3b2; border-radius: 12px; background: #fffdf8; font-size: 14px; line-height: 1.25; }
+  .desk #filters b { display: block; font: 26px/1.1 Georgia; }
+  .desk #filters button[aria-pressed="true"] { border-color: #14382d; background: #14382d; color: #fbf3e1; }
+  .desk #filters button[aria-pressed="true"] b { color: #f3d69b; }
+  .desk #seats { border: 0; padding: 4px 0; scrollbar-width: none; }
+  .desk #seats::-webkit-scrollbar { display: none; }
+  .desk #seats button { border-color: #e2d3b2; border-radius: 22px; background: #fffdf8; }
+  .desk #seats button[aria-pressed="true"] { background: #14382d; color: #fbf3e1; }
+  .desk #kotSetup { border-color: #e2d3b2; border-radius: 12px; background: #fffdf8; }
+
+  /* Orders: one clear main button, the rest below it */
+  .desk #board { padding-top: 14px; }
+  .desk article { border-color: #e6dac0; border-top-color: var(--accent); border-radius: 16px; box-shadow: 0 10px 26px #3b2a0c14; }
+  .desk .total { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 0 0; }
+  .desk .total b { font: 26px Georgia; }
+  .desk .foot { gap: 10px; }
+  .desk .foot button { flex: 1; min-height: 48px; border-radius: 12px; }
+  .desk .foot .go { order: -1; flex: 1 0 100%; min-height: 56px; font-size: 17px; }
+  .desk .foot [data-to="Declined"] { border-color: #dfb9ae; color: #8a2b20; }
+  .desk .foot small { flex: 1 0 100%; }
+  .desk .empty { margin: 6vh 0; }
+  .desk .service-summary > div { border-block-color: #e2d3b2; border-right-color: #e2d3b2; background: #fffdf8; }
+  .desk .service-workflow { border-color: #e2d3b2; background: #fffdf8; }
+}
+@media screen and (max-width: 700px) {
+  .desk > header { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 6px; padding: 12px 16px; }
+  .desk .actions { display: contents; }
+  .desk .brand { grid-column: 1 / 4; gap: 9px; font-size: 21px; letter-spacing: 3px; white-space: nowrap; }
+  .desk .brand img { width: 54px; }
+  .desk .brand span { padding-left: 10px; }
+  .desk #sync { grid-column: 4; width: auto; justify-self: end; font-size: 13px; }
+  .desk #sync.off { grid-column: 1 / -1; justify-self: stretch; }
+  .desk .actions button, .desk .actions a { padding: 0 5px; font-size: 13px; }
+  .desk .long { display: none; }
+  .desk main { padding: 14px 16px 32px; }
+  /* The header already names the page, so orders can start higher. */
+  .desk .top > div:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .desk #filters { gap: 6px; }
+  .desk #filters button { min-width: 0; font-size: 12px; }
+  .desk .service-summary { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .desk .service-summary > div { padding: 10px; }
+  .desk .service-summary span { display: block; min-height: 34px; font-size: 12px; line-height: 1.35; }
+  .desk .service-summary b { margin-top: 4px; font-size: 26px; }
+}

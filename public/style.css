@@ -1190,11 +1190,12 @@ header { height: auto; min-height: 440px; padding: 48px max(5%, calc((100% - 120
 header:after { display: none; }
 header .mural { opacity: .06; inset: 0; object-fit: cover; pointer-events: none; }
 header .logo { grid-column: 1; display: flex; align-items: center; gap: 10px; justify-self: start; padding: 0; }
-header .logo img { width: 34px; height: 30px; margin: 0; filter: brightness(0) invert(1); }
+header .logo .emblem { width: 116px; height: 85px; margin: -8px 4px -8px 0; fill: #fff9ec; stroke: none; }
+footer .emblem { width: 150px; height: 110px; fill: #f8dfae; stroke: none; }
 header .logo h1 { font-size: 32px; color: #f3d69b; letter-spacing: .13em; }
 header .logo .script { display: none; }
 header .logo .caps { font-size: 12px; margin: 0; letter-spacing: .15em; color: #f3d69b; }
-.hero-copy { position: relative; grid-column: 1; align-self: start; }
+.hero-copy { position: relative; grid-column: 1; align-self: start; justify-self: start; }
 .eyebrow { font: 600 12px/1.5 "Segoe UI", sans-serif; letter-spacing: .17em; text-transform: uppercase; color: #ad733c; }
 .hero-copy .eyebrow { color: #e4bd7c; }
 .hero-copy h2 { text-align: left; font-size: clamp(44px, 5vw, 70px); margin: 14px 0 20px; letter-spacing: -.04em; }
@@ -1251,6 +1252,7 @@ footer { margin-top: 30px; background: #123c30; color: #ecedda; border-radius: 2
 @media(max-width:850px) {
   header { padding: 28px 5%; gap: 24px; min-height: 380px; }
   header .logo { gap: 7px; }
+  header .logo .emblem { width: 90px; height: 66px; }
   header .logo h1 { font-size: 25px; }
   header .logo .caps { font-size: 10px; }
   .hero-copy h2 { font-size: 44px; }
@@ -1387,3 +1389,6 @@ footer { margin-top: 30px; background: #123c30; color: #ecedda; border-radius: 2
   #tracker { padding-inline: 8px; }
   #callStaff { padding-inline: 10px; }
 }
+
+/* Restaurant logo in the manager header */
+.manager-app .staff-brand img { vertical-align: middle; margin-right: 14px; }

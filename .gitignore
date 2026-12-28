@@ -7,5 +7,6 @@ dist/
 *.zip
 *.tar.gz
 worker/assets.js
+cloudflare/page.js
 .vercel
 .dev.vars*

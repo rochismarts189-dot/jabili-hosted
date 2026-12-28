@@ -115,7 +115,7 @@ let refs = {},
 try {
   compact = sessionStorage.getItem("compact") === "yes";
 } catch {}
-// The version changes when the photo files do, because browsers keep them for a day.
+// The version changes when the photo files do, because browsers keep them for a month.
 const photo = (d) =>
   d.image || embedded[d.id] || "/dishes/" + d.id + ".webp?v=2";
 const hasRef = (d) => Object.hasOwn(refs, d.id) && refs[d.id] === d.name;
@@ -991,8 +991,8 @@ document.addEventListener(
   },
   true,
 );
-fetch("/menu" + location.search)
-  .then((r) => r.json())
+// While an update is spreading, a phone can briefly get this file with the older page.
+(window.earlyMenu || fetch("/menu" + location.search).then((r) => r.json()))
   .then((data) => {
     if (data.version && !new URLSearchParams(location.search).has("preview")) {
       let checkingMenu = false;

@@ -13,7 +13,7 @@ async function draw() {
   main.replaceChildren(
     ...links.map((url, i) => {
       const article = document.createElement("article");
-      article.innerHTML = `<img class="logo" src="/moon.svg" alt=""><h2>JABILI</h2><small>Restaurant · Srikakulam</small><strong>Table ${pad(i + 1)}</strong><img class="qr" alt="Menu for table ${i + 1}" src="/qr.svg?table=${i + 1}"><b>Scan to order</b><span lang="te">మెనూ కోసం స్కాన్ చేయండి.</span><a target="_blank" rel="noopener"></a>`;
+      article.innerHTML = `<img class="logo" src="/logo-dark.svg" alt=""><h2>JABILI</h2><small>Restaurant · Srikakulam</small><strong>Table ${pad(i + 1)}</strong><img class="qr" alt="Menu for table ${i + 1}" src="/qr.svg?table=${i + 1}"><b>Scan to order</b><span lang="te">మెనూ కోసం స్కాన్ చేయండి.</span><a target="_blank" rel="noopener"></a>`;
       const a = article.querySelector("a");
       a.href = url;
       a.textContent = url;

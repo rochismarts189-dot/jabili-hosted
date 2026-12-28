@@ -146,7 +146,7 @@ function chime() {
 }
 function tick() {
   document
-    .querySelectorAll("time")
+    .querySelectorAll("time[data-time]")
     .forEach(
       (e) =>
         (e.textContent =
@@ -182,7 +182,7 @@ function render() {
   $("#filters").innerHTML = ["Active", "New", "Preparing", "Ready", "History"]
     .map(
       (f) =>
-        `<button data-view="${f}" aria-pressed="${filter === f}">${f} · ${by(f).length}</button>`,
+        `<button data-view="${f}" aria-pressed="${filter === f}">${desk ? `<b>${by(f).length}</b> ${f}` : `${f} · ${by(f).length}`}</button>`,
     )
     .join("");
   $("#seats").innerHTML = Array.from({ length: Math.max(tableCount, ...active.map((t) => t.seat)) + 1 }, (_, i) => {
@@ -202,11 +202,11 @@ function render() {
       .map((t) => {
         const action = next[t.state];
         return `<article class="${t.state}"><div class="head"><div><span class="state">${t.state}</span><strong>Table ${String(t.seat).padStart(2, "0")}</strong></div><div class="right">#${t.id}<br>${action ? '<time data-time="' + t.placed + '"></time>' : new Date(t.updated).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</div></div>
- <div class="body">${t.items.map((i) => `<div class="item"><b>${i.qty}×</b><div>${esc(i.name)}${i.option ? " · " + esc(i.option) : ""}<small>${esc(i.category)} ${esc(i.sub)}</small></div></div>`).join("")}${t.note ? "<p><strong>Guest note</strong><br>" + esc(t.note) + "</p>" : ""}${desk && action ? '<div class="total">Total ₹' + t.total + "</div>" : ""}</div>
+ <div class="body">${t.items.map((i) => `<div class="item"><b>${i.qty}×</b><div>${esc(i.name)}${i.option ? " · " + esc(i.option) : ""}<small>${esc(i.category)} ${esc(i.sub)}</small></div></div>`).join("")}${t.note ? "<p><strong>Guest note</strong><br>" + esc(t.note) + "</p>" : ""}${desk && action ? '<div class="total"><span>Total</span> <b>₹' + t.total + "</b></div>" : ""}</div>
  <div class="foot">${action ? `${t.state !== "Ready" ? '<button data-id="' + t.id + '" data-to="Declined">Decline</button>' : ""}<button class="go" data-id="${t.id}" data-to="${action[0]}">${action[1]}</button>` : "<small>" + t.state + " · ₹" + t.total + "</small>"}${desk && t.state === "New" ? "" : `<button class="kot" data-kot="${t.id}">${kot.label(t)}</button>`}</div></article>`;
       })
       .join("") ||
-    '<div class="empty"><img width="58" src="/moon.svg" alt="">' +
+    '<div class="empty"><img width="120" height="88" src="/logo-dark.svg" alt="">' +
       (filter === "History"
         ? "No completed tickets in the last 12 hours."
         : seat
@@ -279,6 +279,16 @@ async function change(path, body, button) {
   error.textContent = "";
   try {
     await api(path, body);
+    if (path === "/advance") {
+      // Move the ticket at once, and ignore any check that started before this.
+      epoch++;
+      list = list.map((t) =>
+        t.id === body.id
+          ? { ...t, state: body.to, updated: Date.now() + clock }
+          : t,
+      );
+      render();
+    }
     return true;
   } catch (e) {
     error.textContent = e.message;

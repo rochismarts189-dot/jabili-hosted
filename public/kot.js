@@ -25,9 +25,18 @@ const kot = (() => {
   document.head.append(page);
   document.body.append(sheet);
 
+  // Kept inside the ticket, so it never prints as a missing picture. Until it arrives, the name is used.
+  let logo = "<b>JABILI</b>";
+  fetch("/logo-dark.svg")
+    .then((r) => (r.ok ? r.text() : ""))
+    .then((text) => {
+      if (text.startsWith("<svg")) logo = text;
+    })
+    .catch(() => {});
+
   const markup = (t) => {
     const portions = t.items.reduce((n, i) => n + i.qty, 0);
-    return `<section><header><b>JABILI</b><span>Kitchen order ticket</span></header>
+    return `<section><header>${logo}<span>Kitchen order ticket</span></header>
  ${t.sample ? "<em>TEST</em>" : t.state === "Declined" ? "<em>DECLINED</em>" : printed.includes(t.id) ? "<em>REPRINT</em>" : ""}
  <div class="where"><strong>TABLE ${String(t.seat).padStart(2, "0")}</strong><span>KOT #${Number(t.id)}</span></div>
  <time>${new Date(t.placed).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</time>

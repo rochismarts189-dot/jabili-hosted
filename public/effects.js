@@ -7,7 +7,7 @@ const effects = (() => {
     if (!calm.matches && !sessionStorage.getItem("jabiliOpened")) {
       sessionStorage.setItem("jabiliOpened", "yes");
       root.classList.add("opening");
-      setTimeout(() => root.classList.remove("opening"), 2100);
+      setTimeout(() => root.classList.remove("opening"), 2150);
     }
   } catch {}
 

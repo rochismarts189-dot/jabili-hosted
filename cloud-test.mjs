@@ -8,14 +8,15 @@ import { handleDataBridge } from './worker/data-bridge.js';
 const sqlite=new DatabaseSync(':memory:');
 sqlite.exec(readFileSync(new URL('./drizzle/0000_restaurant.sql',import.meta.url),'utf8').replaceAll('--> statement-breakpoint',''));
 const callsTable=readFileSync(new URL('./drizzle/0002_calls.sql',import.meta.url),'utf8');
+let trips=0;
 class Statement {
   constructor(sql,args=[]) { this.sql=sql;this.args=args; }
   bind(...args) { return new Statement(this.sql,args); }
-  async first() { return sqlite.prepare(this.sql).get(...this.args)||null; }
-  async all() { return {results:sqlite.prepare(this.sql).all(...this.args)}; }
-  async run() { const r=sqlite.prepare(this.sql).run(...this.args);return {success:true,meta:{changes:r.changes,last_row_id:Number(r.lastInsertRowid)}}; }
+  async first() { trips++; return sqlite.prepare(this.sql).get(...this.args)||null; }
+  async all() { trips++; return {results:sqlite.prepare(this.sql).all(...this.args)}; }
+  async run() { trips++; const r=sqlite.prepare(this.sql).run(...this.args);return {success:true,meta:{changes:r.changes,last_row_id:Number(r.lastInsertRowid)}}; }
 }
-const env={DB:{prepare:sql=>new Statement(sql),batch:async stmts=>{sqlite.exec('BEGIN');try{const results=[];for(const s of stmts)results.push(await s.run());sqlite.exec('COMMIT');return results;}catch(e){sqlite.exec('ROLLBACK');throw e;}}},ADMIN_PASSWORD:'test-manager-very-long-secret',KITCHEN_PASSWORD:'test-chef-very-long-secret',TABLES_SECRET:'test-tables-signing-key-do-not-use-production'};
+const env={DB:{prepare:sql=>new Statement(sql),batch:async stmts=>{const before=trips;sqlite.exec('BEGIN');try{const results=[];for(const s of stmts)results.push(/^\s*SELECT/i.test(s.sql)?await s.all():{results:[],...await s.run()});trips=before+1;sqlite.exec('COMMIT');return results;}catch(e){sqlite.exec('ROLLBACK');throw e;}}},ADMIN_PASSWORD:'test-manager-very-long-secret',KITCHEN_PASSWORD:'test-chef-very-long-secret',TABLES_SECRET:'test-tables-signing-key-do-not-use-production'};
 const origin='https://jabili.example';
 async function call(path,body,cookie='',extra={}) {
   const r=await handleAPI(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{...(body===undefined?{}:{Origin:origin,'X-Menu':'1','Content-Type':'application/json'}),...(cookie?{Cookie:cookie}:{}),...extra},body:body===undefined?undefined:JSON.stringify(body)}),env);
@@ -55,6 +56,9 @@ assert.equal((await call('/save',{rows:draft.rows,rev:1},manager)).r.status,409)
 const token=new URL(draft.links[0]).searchParams.get('t');
 assert.equal((await call('/menu?t='+token)).data.seat,1);
 assert.equal((await call('/menu?t=1.forged')).data.seat,undefined);
+trips=0; await call('/changes'); assert.equal(trips,1,'Phones check for menu changes in one database trip');
+trips=0; await call('/track',{token,receipt:'e'.repeat(48)}); assert.equal(trips,1,'Phones check an order in one database trip');
+trips=0; await call('/menu?t='+token); assert.ok(trips<=2,'The menu never waits on a chain of database trips');
 const d=draft.rows.find(d=>d.available&&!d.variants.length&&d.price!==null&&!/estimated/i.test(d.description));
 const order={token,receipt:'a'.repeat(48),items:[{id:d.id,name:d.name,price:d.price,option:'',qty:2}],note:'Less spicy'};
 assert.equal((await call('/order',order)).r.status,409,'Kitchen presence is required');
