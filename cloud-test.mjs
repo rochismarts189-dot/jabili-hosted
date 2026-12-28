@@ -6,6 +6,7 @@ import { handleAPI } from './worker/backend.js';
 // Execute the real Worker API against SQLite through D1's asynchronous interface.
 const sqlite=new DatabaseSync(':memory:');
 sqlite.exec(readFileSync(new URL('./drizzle/0000_restaurant.sql',import.meta.url),'utf8').replaceAll('--> statement-breakpoint',''));
+const callsTable=readFileSync(new URL('./drizzle/0002_calls.sql',import.meta.url),'utf8');
 class Statement {
   constructor(sql,args=[]) { this.sql=sql;this.args=args; }
   bind(...args) { return new Statement(this.sql,args); }
@@ -70,6 +71,36 @@ assert.equal((await call('/advance',{id:created.data.id,from:'New',to:'Preparing
 assert.equal((await call('/advance',{id:created.data.id,from:'Preparing',to:'Ready'},chef)).r.status,200);
 assert.equal((await call('/track',{token,receipt:order.receipt})).data.state,'Ready');
 assert.equal((await call('/advance',{id:created.data.id,from:'Ready',to:'Served'},chef)).r.status,200);
+// Waiter and bill calls
+assert.deepEqual((await call('/queue',undefined,chef)).data.calls,[],'Queue works before the calls migration');
+sqlite.exec(callsTable);
+assert.equal((await call('/call',{token:'1.forged',kind:'Waiter'})).r.status,403);
+assert.equal((await call('/call',{token,kind:'Pizza'})).r.status,400);
+const called=(await call('/call',{token,kind:'Waiter'})).data.calls;
+assert.equal(called.length,1); assert.equal(called[0].done,null);
+assert.equal((await call('/call',{token,kind:'Waiter'})).data.calls[0].placed,called[0].placed,'Tapping again keeps the same call');
+assert.equal((await call('/call',{token,kind:'Bill'})).data.calls.length,2);
+const waiting=(await call('/queue',undefined,chef)).data.calls;
+assert.deepEqual(waiting.map(c=>[c.seat,c.kind]).sort(),[[1,'Bill'],[1,'Waiter']]);
+const waiter=waiting.find(c=>c.kind==='Waiter');
+assert.equal((await call('/attend',waiter)).r.status,401);
+assert.equal((await call('/attend',waiter,chef)).r.status,200);
+assert.equal((await call('/attend',waiter,chef)).r.status,409,'A call is attended once');
+assert.ok((await call('/calls',{token})).data.calls.find(c=>c.kind==='Waiter').done,'Guest sees the call was answered');
+assert.equal((await call('/queue',undefined,chef)).data.calls.length,1);
+const online=sqlite.prepare('SELECT last_kitchen AS t FROM service').get().t;
+sqlite.prepare('UPDATE service SET last_kitchen=0').run();
+assert.equal((await call('/call',{token,kind:'Waiter'})).r.status,409,'Calls need a staff screen online');
+sqlite.prepare('UPDATE service SET last_kitchen=?').run(online);
+// Popular dishes come from real tickets only
+const freshCache=()=>{env.DB={...env.DB};};
+assert.deepEqual((await call('/menu')).data.popular,[]);
+const copy=sqlite.prepare("INSERT INTO tickets(seat,proof,stamp,items,total,note,state,placed,updated) SELECT seat,?,stamp,items,total,note,?,placed,updated FROM tickets WHERE id=?");
+copy.run('p1','Served',created.data.id); copy.run('p2','Declined',created.data.id); freshCache();
+assert.deepEqual((await call('/menu')).data.popular,[],'Two served tickets and a declined one are not enough');
+copy.run('p3','Served',created.data.id); freshCache();
+assert.deepEqual((await call('/menu')).data.popular,[d.id]);
+sqlite.prepare("DELETE FROM tickets WHERE proof LIKE 'p_'").run();
 const beforeVersion=(await call('/changes')).data.version;
 const stock=(await call('/today',undefined,manager)).data;
 assert.equal((await call('/today',{day:'1900-01-01',id:d.id,name:d.name,hide:true},manager)).r.status,409);

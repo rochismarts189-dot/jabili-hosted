@@ -5,6 +5,7 @@ const $ = (s) => document.querySelector(s),
       .replaceAll("<", "&lt;")
       .replaceAll('"', "&quot;");
 let list = [],
+  calls = [],
   filter = "Active",
   seat = 0,
   open = true,
@@ -52,6 +53,8 @@ function login() {
   started = false;
   online = false;
   list = [];
+  calls = [];
+  $("#calls").replaceChildren();
   version = "";
   $("main").hidden = actions.hidden = true;
   $("#auth").hidden = false;
@@ -153,7 +156,14 @@ function render() {
   for (const [id, state] of [["newTotal", "New"], ["preparingTotal", "Preparing"], ["readyTotal", "Ready"]])
     $("#" + id).textContent = active.filter(t => t.state === state).length;
   const waiting = active.filter((t) => t.state === "New").length;
-  document.title = (waiting ? "(" + waiting + " new) " : "") + "Jabili · Kitchen";
+  $("#calls").innerHTML = calls
+    .map(
+      (c, i) =>
+        `<div class="call"><strong>Table ${String(c.seat).padStart(2, "0")}</strong><span>${c.kind === "Bill" ? "Wants the bill" : "Needs a waiter"}</span><time data-time="${c.placed}"></time><button class="go" data-attend="${i}">On my way</button></div>`,
+    )
+    .join("");
+  const attention = waiting + calls.length;
+  document.title = (attention ? "(" + attention + " new) " : "") + "Jabili · Kitchen";
   $("#tableTotal").textContent = new Set(active.map(t => t.seat)).size;
   const selected = list.filter((t) => !seat || t.seat === seat);
   const by = (f) =>
@@ -213,7 +223,15 @@ async function refresh() {
       started &&
       result.tickets.some(
         (t) => t.state === "New" && !list.some((p) => p.id === t.id),
-      );
+      ) ||
+      (started &&
+        result.calls.some(
+          (c) =>
+            !calls.some(
+              (p) =>
+                p.seat === c.seat && p.kind === c.kind && p.placed === c.placed,
+            ),
+        ));
     started = true;
     online = true;
     $("#auth").hidden = true;
@@ -222,16 +240,18 @@ async function refresh() {
     $("#sync").classList.remove("off");
     clock = result.now - Date.now();
     list = result.tickets;
+    calls = result.calls;
     open = result.open;
-    const key = JSON.stringify([open, list]);
+    const key = JSON.stringify([open, list, calls]);
     if (key !== version) {
       version = key;
       render();
     }
-    // Repeat every 20 seconds until someone picks the new order up.
+    // Repeat every 20 seconds until someone picks the order or request up.
     if (
       fresh ||
-      (list.some((t) => t.state === "New") && Date.now() - lastChime > 20000)
+      ((calls.length || list.some((t) => t.state === "New")) &&
+        Date.now() - lastChime > 20000)
     )
       chime();
     stayAwake();
@@ -263,7 +283,8 @@ $("#intake").onclick = (e) =>
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
-  const { view, seat: s, id, to } = b.dataset;
+  const { view, seat: s, id, to, attend } = b.dataset;
+  if (attend != null) change("/attend", calls[+attend], b);
   if (view) {
     filter = view;
     render();

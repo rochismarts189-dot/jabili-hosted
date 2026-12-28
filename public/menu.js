@@ -63,6 +63,52 @@ const short = (s) =>
 const askOnly = (d) =>
   !!seat &&
   (d.variants.length ? options(d).every((v) => v.price == null) : d.price == null);
+// Dish names in Telugu come from the menu; these cover its headings.
+const teluguHeadings = {
+  Soups: "సూప్స్",
+  "Andhra Special": "ఆంధ్రా స్పెషల్",
+  "Dum - Ka - Kitchen": "దమ్ కా కిచెన్",
+  "Tandoori Appetizer": "తందూరి",
+  "Chinese Appetizers": "చైనీస్ స్టార్టర్స్",
+  "Main Course": "మెయిన్ కోర్స్",
+  "Selection of Pulao": "పులావ్",
+  "Fried Rice & Noodles": "ఫ్రైడ్ రైస్ & నూడుల్స్",
+  "Our Indian Bread": "రోటీలు & నాన్‌లు",
+  "The Accompaniments": "సైడ్ డిషెస్",
+  Milkshakes: "మిల్క్‌షేక్స్",
+  Desserts: "డెజర్ట్స్",
+  Mocktails: "మాక్‌టెయిల్స్",
+  "Ice Creams": "ఐస్‌క్రీమ్స్",
+  Veg: "వెజ్",
+  "Non-Veg": "నాన్-వెజ్",
+  Chicken: "చికెన్",
+  Mutton: "మటన్",
+  Prawns: "రొయ్యలు",
+  Fish: "చేపలు",
+  Crab: "పీతలు",
+  "Single Scoop of Premium Icecream": "ప్రీమియం ఐస్‌క్రీమ్ (సింగిల్ స్కూప్)",
+  "Special Premium Icecream": "స్పెషల్ ప్రీమియం ఐస్‌క్రీమ్",
+};
+let telugu = false;
+try {
+  telugu = localStorage.getItem("jabiliNames") === "te";
+} catch {}
+const heading = (s) => (telugu && teluguHeadings[s]) || short(s);
+const dishName = (d) => (telugu && d.te) || d.name;
+let popular = [];
+const tags = (d) => {
+  const heat = { mild: 1, medium: 2, hot: 3, "extra hot": 3 };
+  const html =
+    (popular.includes(d.id) ? '<span class="tag liked">Popular</span>' : "") +
+    (d.spice
+      ? '<span class="tag spice"><span aria-hidden="true">' +
+        "🌶".repeat(heat[d.spice.toLowerCase()] || 1) +
+        "</span> " +
+        esc(d.spice) +
+        "</span>"
+      : "");
+  return html ? '<span class="tags">' + html + "</span>" : "";
+};
 let refs = {},
   embedded = {},
   compact = false;
@@ -86,7 +132,7 @@ function thumb(d) {
 function picture(d, full = false) {
   if (!hasPhoto(d) || (d.type === "m" && filter === "n")) return "";
   const note = d.image ? "" : "AI illustration";
-  return `<span class="frame"><img loading="${full ? "eager" : "lazy"}" decoding="async" src="${photo(d)}" alt="${esc(d.name)}">${note ? "<small>" + note + (full ? " · Serving may vary" : "") + "</small>" : ""}</span>`;
+  return `<span class="frame"><img loading="${full ? "eager" : "lazy"}" decoding="async" src="${photo(d)}" alt="${esc(dishName(d))}">${note ? "<small>" + note + (full ? " · Serving may vary" : "") + "</small>" : ""}</span>`;
 }
 function gallery(matches) {
   const dishes = matches
@@ -99,11 +145,15 @@ function gallery(matches) {
       (a.featured ? -1 : picks.includes(a.id) ? picks.indexOf(a.id) : 99) -
       (b.featured ? -1 : picks.includes(b.id) ? picks.indexOf(b.id) : 99),
   );
+  // Once enough guests have ordered, their favourites lead the shelf.
+  const rank = (d) => (popular.includes(d.id) ? popular.indexOf(d.id) : 99);
+  const favourites = dishes.filter((d) => popular.includes(d.id)).length > 2;
+  if (favourites) dishes.sort((a, b) => rank(a) - rank(b));
   dishes.splice(8);
   const shelf = document.createElement("aside");
   shelf.className = "shelf";
   shelf.setAttribute("aria-label", "Photo menu");
-  shelf.innerHTML = `<div class="shelfTitle"><span>From our kitchen</span><button id="mode" aria-controls="plates"></button><button id="backPlate" aria-label="Previous dish">‹</button><button id="forwardPlate" aria-label="Next dish">›</button></div><div id="plates">${dishes.map((d) => `<button class="plate" data-id="${d.id}">${picture(d)}<span class="caption">${mark(d.type === "m" && filter !== "all" ? filter : d.type)}<span>${esc(d.name)}</span><b>${price(d)}</b></span></button>`).join("")}</div>`;
+  shelf.innerHTML = `<div class="shelfTitle"><span>${favourites ? "Popular at Jabili" : "From our kitchen"}</span><button id="mode" aria-controls="plates"></button><button id="backPlate" aria-label="Previous dish">‹</button><button id="forwardPlate" aria-label="Next dish">›</button></div><div id="plates">${dishes.map((d) => `<button class="plate" data-id="${d.id}">${picture(d)}<span class="caption">${mark(d.type === "m" && filter !== "all" ? filter : d.type)}<span>${esc(dishName(d))}</span><b>${price(d)}</b></span></button>`).join("")}</div>`;
   book.prepend(shelf);
   const plates = $("#plates");
   const visibility = () => {
@@ -146,7 +196,7 @@ const fold = (s) =>
   s
     .toLowerCase()
     .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\u0300-\u036f\u200b-\u200d]/g, "")
     .replace(/non[\s-]*veg(etarian)?/g, "nonveg")
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .replace(/(\p{L})\1+/gu, "$1")
@@ -234,7 +284,7 @@ function render() {
   );
   groups = [...new Set(matches.map((d) => d.category))];
   nav.innerHTML = groups
-    .map((g, i) => `<button data-go="${i}">${esc(short(g))}</button>`)
+    .map((g, i) => `<button data-go="${i}">${esc(heading(g))}</button>`)
     .join("");
   active = -1;
   book.innerHTML =
@@ -242,18 +292,18 @@ function render() {
       .map((g, i) => {
         let last = "",
           html = "",
-          words = esc(g).split(" "),
+          words = esc(telugu ? heading(g) : g).split(" "),
           end = words.pop();
         for (const d of matches.filter((d) => d.category === g)) {
           if (last !== d.sub) {
             if (last) html += "</div>";
             last = d.sub;
             if (last)
-              html += '<div class="subgroup"><h3>' + esc(last) + "</h3>";
+              html += '<div class="subgroup"><h3>' + esc(heading(last)) + "</h3>";
           }
           const opts = options(d),
             desc = d.description || opts.map((v) => v.name).join(" · ");
-          html += `<article class="${d.featured ? "feature" : ""}"><button class="dish" data-id="${d.id}">${thumb(d)}${mark(d.type === "m" && filter !== "all" ? filter : d.type)}<span class="details">${d.featured ? "<small>✦ &nbsp; Jabili Special</small>" : ""}${esc(d.name)}${d.te ? '<span lang="te">' + esc(d.te) + "</span>" : ""}${desc ? "<em>" + esc(desc) + "</em>" : ""}</span><span class="cost">${d.available ? price(d) : "Unavailable"}</span></button>${d.available && !askOnly(d) ? '<button class="plus" aria-label="Add ' + esc(d.name) + ' to selection" data-add="' + d.id + '"><span>+</span></button>' : ""}</article>`;
+          html += `<article class="${d.featured ? "feature" : ""}"><button class="dish" data-id="${d.id}">${thumb(d)}${mark(d.type === "m" && filter !== "all" ? filter : d.type)}<span class="details">${d.featured ? "<small>✦ &nbsp; Jabili Special</small>" : ""}${telugu && d.te ? '<span class="teName" lang="te">' + esc(d.te) + '</span><span class="enName">' + esc(d.name) + "</span>" : esc(d.name)}${desc ? "<em>" + esc(desc) + "</em>" : ""}${tags(d)}</span><span class="cost">${d.available ? price(d) : "Unavailable"}</span></button>${d.available && !askOnly(d) ? '<button class="plus" aria-label="Add ' + esc(d.name) + ' to selection" data-add="' + d.id + '"><span>+</span></button>' : ""}</article>`;
         }
         if (last) html += "</div>";
         return `<section><div class="chapter caps">Menu &nbsp; / &nbsp; ${String(i + 1).padStart(2, "0")}</div><h2>${words.join(" ")} <i>${end}</i></h2><div class="columns">${html}</div></section>`;
@@ -264,7 +314,7 @@ function render() {
   if (!term) gallery(matches);
   const overview = document.createElement("div");
   overview.className = "menu-overview";
-  overview.innerHTML = `<div><span class="eyebrow">Find your favourite</span><h2>${term ? (close && matches.length ? "Close matches" : "Search results") : "Our menu"}</h2><p>${matches.length} ${matches.length === 1 ? "dish" : "dishes"} · ${groups.length} ${groups.length === 1 ? "category" : "categories"}</p></div><label class="category-jump">Browse a category<select aria-label="Jump to category"><option value="">Choose a category</option>${groups.map((g, i) => `<option value="${i}">${esc(short(g))} (${matches.filter(d => d.category === g).length})</option>`).join("")}</select></label>`;
+  overview.innerHTML = `<div><span class="eyebrow">Find your favourite</span><h2>${term ? (close && matches.length ? "Close matches" : "Search results") : "Our menu"}</h2><p>${matches.length} ${matches.length === 1 ? "dish" : "dishes"} · ${groups.length} ${groups.length === 1 ? "category" : "categories"}</p></div><label class="category-jump">Browse a category<select aria-label="Jump to category"><option value="">Choose a category</option>${groups.map((g, i) => `<option value="${i}">${esc(heading(g))} (${matches.filter(d => d.category === g).length})</option>`).join("")}</select></label>`;
   overview.querySelector("select").onchange = (e) => { if (e.target.value !== "") jump(Number(e.target.value)); };
   book.prepend(overview);
   update();
@@ -344,7 +394,7 @@ $("#index").onclick = () =>
     groups
       .map(
         (g, i) =>
-          `<button class="line" data-go="${i}">${esc(g)}<span>↗</span></button>`,
+          `<button class="line" data-go="${i}">${esc(telugu ? heading(g) : g)}<span>↗</span></button>`,
       )
       .join("") || "Clear your search to see categories.",
   );
@@ -354,11 +404,16 @@ function detail(d) {
       opts.findIndex((v) => v.price != null),
       0,
     ),
-    priced = opts.some((v) => v.price != null);
+    priced = opts.some((v) => v.price != null),
+    unlisted = [
+      !d.spice && d.type !== "u" && "spice level",
+      !d.allergens && "allergens",
+    ].filter(Boolean);
   show(
-    d.name,
+    dishName(d),
     `${picture(d, true)}<p>${mark(d.type)} ${types[d.type]} · ${esc(d.category)} ${esc(d.sub)}</p>
-${[d.te, d.description, d.spice, d.allergens && "Allergens — " + d.allergens]
+${tags(d)}
+${[telugu ? d.te && d.name : d.te, d.description, d.allergens && "Allergens: " + d.allergens, unlisted.length && "Please ask our staff about " + unlisted.join(" and ") + "."]
   .filter(Boolean)
   .map((v) => "<p>" + esc(v) + "</p>")
   .join("")}
@@ -452,6 +507,8 @@ function restore(data) {
     $("#visit").hidden = false;
     $("#visit").textContent = visitText(data);
     statusBar();
+    $("#callStaff").hidden = false;
+    askStaff("/calls").catch(() => {});
     poll();
     setInterval(poll, 2500);
   } else if (data.preview) {
@@ -472,6 +529,7 @@ function snapshot() {
     return {
       ...c,
       name: d.name,
+      te: d.te,
       price,
       sub: d.sub,
       category: d.category,
@@ -485,7 +543,7 @@ const sum = (items) =>
   items.reduce((s, c) => s + Math.round(c.price * 100) * c.qty, 0) / 100;
 function lineName(c) {
   return (
-    esc(c.name) +
+    esc(dishName(c)) +
     (c.option ? " · " + esc(c.option) : "") +
     (c.sub && ["Milkshakes", "Ice Creams"].includes(c.category)
       ? " · " + esc(c.sub)
@@ -645,7 +703,8 @@ function statusBar() {
   b.hidden = !historyList.length;
   if (b.hidden) return;
   const t = historyList.find(activeTicket) || historyList[0];
-  b.textContent = "Order #" + t.id + " · " + labelFor[t.state] + "  ↗";
+  b.textContent =
+    "#" + t.id + " · " + ({ New: "Sent", Ready: "Ready" }[t.state] || labelFor[t.state]) + "  ↗";
 }
 function showOrders() {
   show(
@@ -664,11 +723,82 @@ function drawHistory() {
     )
     .join("");
 }
+// Waiter and bill requests
+let calls = [],
+  callProblem = "",
+  staffClock = 0;
+const isWaiting = (kind) => calls.some((c) => c.kind === kind && !c.done);
+const justAnswered = () =>
+  calls.some((c) => c.done > Date.now() + staffClock - 90000);
+async function askStaff(path, kind) {
+  const result = await post(path, { token, kind });
+  staffClock = result.now - Date.now();
+  calls = result.calls;
+  drawCalls();
+}
+function drawCalls() {
+  const text = isWaiting("Bill")
+    ? "Bill requested"
+    : isWaiting("Waiter")
+      ? "Waiter called"
+      : justAnswered()
+        ? "Staff on the way"
+        : "Call staff";
+  if ($("#callStaff").textContent !== text) $("#callStaff").textContent = text;
+  if (!$("#callSheet")) return;
+  for (const b of $$("#callSheet [data-call]")) {
+    const kind = b.dataset.call,
+      waiting = isWaiting(kind);
+    b.disabled = waiting;
+    b.textContent =
+      kind === "Bill"
+        ? waiting
+          ? "Bill requested"
+          : "Request the bill"
+        : waiting
+          ? "Waiter called"
+          : "Call a waiter";
+  }
+  $("#callNote").textContent = callProblem
+    ? callProblem
+    : isWaiting("Bill") || isWaiting("Waiter")
+      ? "Our staff can see your request. Please stay at your table."
+      : justAnswered()
+        ? "A member of staff is on the way."
+        : "";
+}
+function serviceSheet() {
+  callProblem = "";
+  const mine = historyList.filter((t) => t.state !== "Declined");
+  show(
+    "How can we help?",
+    `<div id="callSheet"><button class="primary" data-call="Waiter"></button><button class="primary second" data-call="Bill"></button>
+ <p id="callNote" role="status"></p>${mine.length ? "<p>Ordered from this phone: " + mine.length + (mine.length === 1 ? " order" : " orders") + " · " + money(sum(mine.map((t) => ({ price: t.total, qty: 1 })))) + "<br><small>Your final bill comes from our staff and may include other orders from your table.</small></p>" : ""}</div>`,
+  );
+  drawCalls();
+  for (const b of $$("#callSheet [data-call]"))
+    b.onclick = async () => {
+      b.disabled = true;
+      callProblem = "";
+      try {
+        await askStaff("/call", b.dataset.call);
+      } catch (e) {
+        callProblem = e.code
+          ? e.message
+          : "We could not reach our staff screen. Please ask in person.";
+        drawCalls();
+      }
+    };
+}
+$("#callStaff").onclick = serviceSheet;
+
 let checking = false;
 async function poll() {
   if (checking || document.hidden) return;
   checking = true;
   try {
+    if (calls.some((c) => !c.done) || justAnswered()) await askStaff("/calls");
+    else drawCalls();
     await Promise.all(
       historyList.filter(activeTicket).map(async (t) => {
         const fresh = await post("/track", { token, receipt: t.receipt });
@@ -686,6 +816,27 @@ async function poll() {
     checking = false;
   }
 }
+$("#lang").onclick = () => {
+  telugu = !telugu;
+  try {
+    localStorage.setItem("jabiliNames", telugu ? "te" : "en");
+  } catch {}
+  const at = active,
+    inMenu = scrollY > book.offsetTop - $(".sticky").offsetHeight;
+  showLanguage();
+  render();
+  if (inMenu) jump(at);
+};
+function showLanguage() {
+  const b = $("#lang");
+  b.textContent = telugu ? "English" : "తెలుగు";
+  b.lang = telugu ? "en" : "te";
+  b.setAttribute(
+    "aria-label",
+    telugu ? "Show dish names in English" : "Show dish names in Telugu",
+  );
+}
+showLanguage();
 $("#tracker").onclick = showOrders;
 $("#list").onclick = $("#dock").onclick = selection;
 
@@ -777,6 +928,7 @@ fetch("/menu" + location.search)
           cart = cart.filter((c) => !lost.includes(c));
           rows = fresh.rows;
           refs = fresh.references;
+          popular = fresh.popular || [];
           const review = dlg.open;
           if (review) dlg.close();
           render();
@@ -810,6 +962,7 @@ fetch("/menu" + location.search)
     rows = data.rows;
     restore(data);
     refs = data.references || {};
+    popular = data.popular || [];
     embedded = data.embedded || {};
     cart = cart.filter(
       (c) =>
