@@ -31,10 +31,11 @@ swap('<script src="/early.js"></script>', script('early.js'));
 swap('<link rel="stylesheet" href="/style.css" />', `<style>${small('style.css', 'css')}</style>`);
 swap('<link rel="stylesheet" href="/guest.css" />', `<style>${small('guest.css', 'css')}</style>`);
 swap('<script src="/effects.js"></script>', script('effects.js'));
+swap('<script src="/back.js" defer></script>', '');
 swap('<script src="/live.js" defer></script>', '');
 swap('<script src="/moments.js" defer></script>', '');
 swap('<script src="/menu.js" defer></script>', '');
-swap('</body>', script('live.js') + script('moments.js') + script('menu.js') + '<!--menu--></body>');
+swap('</body>', script('back.js') + script('live.js') + script('moments.js') + script('menu.js') + '<!--menu--></body>');
 const [before, after] = html.split('<!--menu-->');
 const security = Object.fromEntries(headers.find(h => h.source === '/(.*)').headers.map(x => [x.key, x.value]));
 // Only these exact scripts may run inside the page.

@@ -2,6 +2,7 @@
 import { handleAPI } from '../worker/backend.js';
 import page from './page.js';
 import { join, spread } from './live.js';
+import { photos } from './photos.js';
 export { Live } from './live.js';
 
 const encoder = new TextEncoder();
@@ -20,14 +21,18 @@ function guestPage(request, url, env, ctx) {
   return new Response(readable, { headers: { ...page.headers, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-cache' } });
 }
 
+// Someone typed or scanned an address that does not exist.
+const lost = () => new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Page not found · Jabili</title><link rel="icon" href="/icon.svg"><style>body{margin:0;min-height:100dvh;display:grid;place-content:center;justify-items:center;gap:14px;padding:24px;box-sizing:border-box;text-align:center;background:radial-gradient(circle at 50% 35%,#22604e,#123c30 55%,#0a251e);color:#f6ecd6;font:17px/1.6 "Segoe UI",system-ui,sans-serif}h1{margin:0;font:400 34px/1.2 Georgia,serif;color:#f3d69b}p{margin:0 0 10px}a{padding:14px 26px;border-radius:10px;background:linear-gradient(120deg,#e2b768,#f8dfae 55%,#e2b768);color:#14382d;font-weight:600;text-decoration:none}</style><img src="/logo.svg" width="170" height="125" alt="Jabili Restaurant"><h1>This page isn’t on the menu.</h1><p>To order, scan the code on your table again.</p><a href="/">Open the menu</a></html>`, { status: 404, headers: { ...page.headers, 'Content-Type': 'text/html; charset=utf-8' } });
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === '/' && request.method === 'GET') return guestPage(request, url, env, ctx);
     if (url.pathname === '/' && request.method === 'HEAD') return new Response(null, { headers: { ...page.headers, 'Content-Type': 'text/html; charset=utf-8' } });
     if (url.pathname === '/live') return join(request, env, url);
-    const answer = await handleAPI(request, env);
+    const answer = await handleAPI(request, { ...env, BUCKET: photos(env.DB) });
     if (answer) spread(request, url.pathname, answer, env, ctx);
+    if (!answer && request.headers.get('Accept')?.includes('text/html')) return lost();
     return answer || Response.json({ error: 'Not found' }, { status: 404, headers: { 'X-Content-Type-Options': 'nosniff' } });
   },
 };

@@ -43,10 +43,25 @@ async function api(url, data) {
   if (!r.ok) throw Error(value.error || "Could not complete request");
   return value;
 }
-window.onunhandledrejection = (e) => {
-  msg(e.reason.message);
-  if ($("edit").closest("dialog").open) $("err").textContent = e.reason.message;
-};
+// Every failure ends up here, in plain words.
+function problem(error) {
+  let text = error?.message || "Something went wrong. Please try again.";
+  if (error instanceof TypeError && /fetch|load|network/i.test(text)) text = "No internet connection. Check the Wi-Fi and try again.";
+  if (error instanceof SyntaxError) text = "That text could not be read. Check for a missing comma, quote or bracket.";
+  if (text === "Sign in to continue" && !$("studio").hidden) {
+    text = "Your sign-in has ended. Sign in again: your unsaved changes are still here.";
+    $("signin").hidden = false;
+    if (dlg.open) dlg.close();
+    $("signin").scrollIntoView({ block: "center" });
+  }
+  msg(text);
+  if (dlg.open) $("err").textContent = text;
+}
+addEventListener("unhandledrejection", (e) => {
+  e.preventDefault();
+  problem(e.reason);
+});
+addEventListener("error", (e) => e.error && (e.preventDefault(), problem(e.error)));
 window.onbeforeunload = (e) => {
   if (dirty) {
     e.preventDefault();
@@ -72,8 +87,14 @@ async function load() {
 }
 $("signin").onsubmit = async (e) => {
   e.preventDefault();
-  await api("/login", { password: $("password").value });
+  const { role } = await api("/login", { password: $("password").value });
   $("password").value = "";
+  // Each login opens its own screen.
+  if (role !== "manager") return location.replace("/" + role);
+  if (dirty) {
+    $("signin").hidden = true;
+    return msg("Signed in again. Save your draft to keep your changes.");
+  }
   await load();
 };
 $("out").onclick = async () => {
@@ -90,6 +111,7 @@ function refresh(selected = cat.value) {
     $("cats").append(new Option(c, c));
   }
   if (cats().includes(selected)) cat.value = selected;
+  document.body.classList.toggle("unsaved", dirty);
   $("state").textContent =
     rows.length +
     " dishes · " +
@@ -232,6 +254,7 @@ const fields = [
   "allergens",
 ];
 const dlg = document.querySelector("dialog");
+backCloses(dlg);
 $("png").addEventListener("click", async e => {
   e.preventDefault();
   try {
@@ -381,13 +404,14 @@ async function webpPhoto(file) {
   const bitmap = await createImageBitmap(file);
   try {
     const canvas = document.createElement("canvas");
-    const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, 1100 / Math.max(bitmap.width, bitmap.height));
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise(ok => canvas.toBlob(ok, "image/webp", .84));
-    if (!blob || blob.type !== "image/webp") throw Error("This browser cannot prepare WebP photos. Try Chrome.");
-    return blob;
+    const save = (type) => new Promise((ok) => canvas.toBlob(ok, type, 0.82));
+    const blob = await save("image/webp");
+    // iPhones and iPads cannot make WebP files.
+    return blob?.type === "image/webp" ? blob : await save("image/jpeg");
   } finally { bitmap.close(); }
 }
 $("table").oninput = qr;
@@ -625,6 +649,12 @@ async function stockRequest(change) {
     busyStock = false;
   }
 }
+// The shortcuts at the top open the section they lead to.
+for (const link of document.querySelectorAll('.workspace-nav a[href^="#"]'))
+  link.addEventListener("click", () => {
+    const section = $(link.hash.slice(1));
+    if (section.tagName === "DETAILS") section.open = true;
+  });
 $("availability").ontoggle = () => {
   if ($("availability").open) stockRequest();
 };

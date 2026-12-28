@@ -11,8 +11,11 @@ const hex = (bytes) => Array.from(new Uint8Array(bytes), b => b.toString(16).pad
 const hash = async (s) => hex(await crypto.subtle.digest('SHA-256', encoder.encode(s)));
 const random = (n = 32) => hex(crypto.getRandomValues(new Uint8Array(n)));
 const today = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+const photoType = name => name.endsWith('.jpg') ? 'image/jpeg' : 'image/webp';
 const transitions = { New: ['Preparing', 'Declined'], Preparing: ['Ready', 'Declined'], Ready: ['Served'], Served: [], Declined: [] };
 const routes = new Set(['/healthz','/session','/login','/logins','/logout','/menu','/changes','/order','/track','/call','/calls','/attend','/queue','/intake','/advance','/today','/seats','/links','/draft','/save','/publish','/upload','/ocr','/qr.svg','/qr.png','/tables.zip']);
+// A sign-in lasts from opening to closing time, so the counter is never signed out in the middle of dinner.
+const workday = 16 * 3600;
 const initialized = new WeakMap();
 // These read everything they need in one database trip, and only fill an empty database when they find one.
 const quick = new Set(['/menu','/changes','/order','/track','/call','/calls','/queue','/advance']);
@@ -47,7 +50,7 @@ function validate(rows) {
     check(d && str(d.id) && /^[\w-]+$/.test(d.id) && !ids.has(d.id), 'unique ID'); ids.add(d.id);
     check(str(d.category) && str(d.name) && amount(d.price) && ['v','n','m','u'].includes(d.type), d.name || 'dish');
     for (const k of ['te','description','sub','spice','allergens']) check(d[k] === undefined || (typeof d[k] === 'string' && d[k].length <= 800), k);
-    check(!d.image || /^\/media\/[a-f0-9-]{36}\.webp$/.test(d.image), 'photo');
+    check(!d.image || /^\/media\/[a-f0-9-]{36}\.(webp|jpg)$/.test(d.image), 'photo');
     check(typeof d.available === 'boolean' && typeof d.featured === 'boolean' && Array.isArray(d.variants) && d.variants.length <= 60, 'flags or options');
     const names = new Set();
     for (const v of d.variants) { check(v && str(v.name) && !names.has(v.name) && amount(v.price) && ['v','n','u'].includes(v.type), 'options for ' + d.name); names.add(v.name); }
@@ -113,8 +116,8 @@ export async function handleAPI(request, env) {
         return send({ error: 'Incorrect password' }, 401);
       }
       const id = random();
-      await db.batch([db.prepare('DELETE FROM login_attempts WHERE source=? OR started<?').bind(source,now-60000),db.prepare('DELETE FROM sessions WHERE expires<?').bind(now),db.prepare('INSERT INTO sessions(token,role,expires) VALUES(?,?,?)').bind(await hash(id), signedRole, now+28800000)]);
-      return send({ ok: true, role: signedRole },200,{ 'Set-Cookie': `jabili=${id}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=28800` });
+      await db.batch([db.prepare('DELETE FROM login_attempts WHERE source=? OR started<?').bind(source,now-60000),db.prepare('DELETE FROM sessions WHERE expires<?').bind(now),db.prepare('INSERT INTO sessions(token,role,expires) VALUES(?,?,?)').bind(await hash(id), signedRole, now+workday*1000)]);
+      return send({ ok: true, role: signedRole },200,{ 'Set-Cookie': `jabili=${id}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${workday}` });
     }
     if (post && path === '/logout') {
       if (token) await run('DELETE FROM sessions WHERE token=?', await hash(token));
@@ -208,10 +211,10 @@ export async function handleAPI(request, env) {
       return send({calls:before,now:Date.now()});
     }
     if (path.startsWith('/media/') && !post) {
-      if(!/^\/media\/[a-f0-9-]{36}\.webp$/.test(path)) return send({error:'Image not found'},404);
+      if(!/^\/media\/[a-f0-9-]{36}\.(webp|jpg)$/.test(path)) return send({error:'Image not found'},404);
       const menu=await getMenu(); if(!manager && !menu.live?.includes(path)) return send({error:'Image not found'},404);
       const object=await env.BUCKET?.get(path.slice(1));
-      return object ? new Response(object.body,{headers:{'Content-Type':'image/webp','Cache-Control':'public,max-age=3600','X-Content-Type-Options':'nosniff'}}) : send({error:'Image not found'},404);
+      return object ? new Response(object.body,{headers:{'Content-Type':photoType(path),'Cache-Control':'public,max-age=2592000,immutable','X-Content-Type-Options':'nosniff'}}) : send({error:'Image not found'},404);
     }
     // The staff board checks the sign-in and does its work in the same trip. Nothing changes unless the sign-in is valid.
     const signedIn = 'EXISTS(SELECT 1 FROM sessions WHERE token=? AND expires>?', cashier = " AND role IN ('manager','counter'))", who = sql('SELECT role FROM sessions WHERE token=? AND expires>?', ...pass);
@@ -286,9 +289,11 @@ export async function handleAPI(request, env) {
       if(!env.BUCKET) return send({error:'Image storage is not configured.'},503);
       const bytes=await body(5000000);
       const magic=new TextDecoder().decode(bytes.slice(0,4)),format=new TextDecoder().decode(bytes.slice(8,12));
-      if(magic!=='RIFF'||format!=='WEBP') return send({error:'Choose a WebP image or convert the photograph before uploading.'},415);
-      const image='/media/'+crypto.randomUUID()+'.webp';
-      await env.BUCKET.put(image.slice(1),bytes,{httpMetadata:{contentType:'image/webp'}}); return send({image});
+      // iPhones and iPads prepare JPEG photos, other browsers WebP.
+      const kind=magic==='RIFF'&&format==='WEBP'?'webp':bytes[0]===255&&bytes[1]===216&&bytes[2]===255?'jpg':'';
+      if(!kind) return send({error:'Choose a JPEG or WebP photograph.'},415);
+      const image='/media/'+crypto.randomUUID()+'.'+kind;
+      await env.BUCKET.put(image.slice(1),bytes,{httpMetadata:{contentType:photoType(image)}}); return send({image});
     }
     if(post && path==='/ocr') return send({error:'Photo text extraction is unavailable on this host. Compare the source preview and enter one dish per line, ending with its price.'},422);
     if(!post && ['/qr.svg','/qr.png','/tables.zip'].includes(path)) {

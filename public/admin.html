@@ -5,7 +5,9 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="robots" content="noindex" />
     <title>Jabili • Menu studio</title>
+    <link rel="icon" href="/icon.svg" />
     <link rel="stylesheet" href="/style.css" />
+    <script defer src="/back.js"></script>
     <script type="module" src="/manage.js"></script>
     <style>
       main {
@@ -171,6 +173,7 @@
         color: white;
       }
     </style>
+    <link rel="stylesheet" href="/manage.css" />
   </head>
   <body class="manager-app">
     <div class="bar">
@@ -194,7 +197,7 @@
       </form>
       <div id="studio" hidden>
         <div class="workspace-intro"><div><span class="eyebrow">Restaurant operations</span><h2>Make service feel effortless.</h2><p>Keep today running smoothly. Publish menu changes when they’re ready.</p></div><a class="quiet-link" href="/" target="_blank" rel="noopener">View guest menu</a></div>
-        <nav class="workspace-nav" aria-label="Manager workspace"><a href="/counter">Counter<span>Orders from every table</span></a><a href="/captain">Captain<span>Table calls & serving</span></a><a href="#staffLogins">Staff logins<span>Counter & captain passwords</span></a><a href="#availability">Today’s availability<span>Hide sold-out dishes</span></a><a href="#menuEditor">Menu editor<span>Prices, dishes & categories</span></a><a href="/tables">Table codes<span>Print & share QR codes</span></a></nav>
+        <nav class="workspace-nav" aria-label="Manager workspace"><a href="/counter"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Counter<span>Orders from every table</span></a><a href="/captain"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16M6 17a6 6 0 0 1 12 0M12 11V8M10.5 8h3M3 20h18"/></svg>Captain<span>Table calls & serving</span></a><a href="#staffLogins"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3M12 15v2"/></svg>Staff logins<span>Counter & captain passwords</span></a><a href="#availability"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"/></svg>Today’s availability<span>Hide sold-out dishes</span></a><a href="#menuEditor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-1.500-5-2-8-2v14c3 0 6 .5 8 2 2-1.500 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/></svg>Menu editor<span>Prices, dishes & categories</span></a><a href="/tables"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><path d="M14 14h3v3M20 14v6h-6"/></svg>Table codes<span>Print & share QR codes</span></a></nav>
         <div class="responsibility"><b>Your role: Manager</b><span>You can open the counter and captain screens, set their passwords, change the menu and prices, and prepare the table codes.</span></div>
         <details id="staffLogins">
           <summary>Staff logins · <span id="loginsState"></span></summary>
@@ -236,7 +239,7 @@
         </details>
         <div id="menuEditor" class="editor-heading"><span class="eyebrow">Menu studio</span><h2>Menu draft</h2></div>
         <p id="state"></p>
-        <div class="row">
+        <div class="row savebar">
           <button id="save">Save draft</button
           ><a href="/?preview" target="_blank" rel="noopener"
             >Preview saved draft ↗</a
@@ -274,7 +277,7 @@
           </div>
         </details>
         <details id="codes">
-          <summary>Table stands & QR codes</summary>
+          <summary>Table stands &amp; QR codes</summary>
           <p>
             You have <b id="tableCount"></b> tables.
             <a href="/tables">Change the number or print all codes</a>
@@ -306,7 +309,7 @@
           </div>
         </details>
         <details id="labels">
-          <summary>Telugu names, spice & allergens</summary>
+          <summary>Telugu names, spice &amp; allergens</summary>
           <p>
             Fill in one category at a time, then save the draft. Leave allergens
             blank unless the kitchen has confirmed them; guests are told to ask

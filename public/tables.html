@@ -122,6 +122,56 @@
       #count[hidden] {
         display: none;
       }
+      body {
+        background: #f6f0e5;
+      }
+      header {
+        padding: 26px max(3%, calc((100% - 1300px) / 2));
+        background: linear-gradient(100deg, #12382c, #235746 65%, #1a4637);
+        border-bottom: 1px solid #d0ad68;
+      }
+      h1 {
+        color: #f3d69b;
+      }
+      header a,
+      header button {
+        min-height: 46px;
+        padding: 0 18px;
+        display: inline-flex;
+        align-items: center;
+        border-radius: 10px;
+        text-decoration: none;
+      }
+      header button {
+        background: linear-gradient(120deg, #e2b768, #f8dfae 55%, #e2b768);
+        font-weight: 600;
+      }
+      header button:disabled {
+        opacity: 0.6;
+      }
+      header a {
+        border: 1px solid #f3d69b59;
+      }
+      header a:hover {
+        background: #ffffff14;
+      }
+      #address a {
+        margin-right: 6px;
+      }
+      #count input {
+        border-radius: 10px;
+        min-height: 46px;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        header a,
+        header button {
+          transition: transform 0.14s ease;
+        }
+        header a:active,
+        header button:active {
+          transform: scale(0.97);
+        }
+      }
       @media print {
         body,
         main {

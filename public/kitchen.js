@@ -51,15 +51,23 @@ async function api(path, data) {
           }
         : {}),
     });
-    if (r.status === 401) login();
+    if (r.status === 401) login(path);
     const result = await r.json();
     if (!r.ok) throw Error(result.error || "Check connection");
     return result;
+  } catch (e) {
+    // Browsers each word a lost connection differently.
+    throw e instanceof TypeError ? Error("No internet connection. Check the Wi-Fi and try again.") : e;
   } finally {
     clearTimeout(timer);
   }
 }
-function login() {
+function login(path) {
+  // Signed out while working: say so, or the counter would quietly stop hearing about orders.
+  if (started && path !== "/logout") {
+    error.textContent = "You have been signed out. Sign in again to keep seeing orders.";
+    chime();
+  }
   epoch++;
   started = false;
   online = false;
@@ -91,8 +99,12 @@ function wrongScreen(role) {
   return true;
 }
 $("#leave").onclick = async () => {
-  await api("/logout", {});
-  location.reload();
+  try {
+    await api("/logout", {});
+    location.reload();
+  } catch (e) {
+    error.textContent = e.message;
+  }
 };
 // Sound is on unless this device turned it off. Browsers only allow it after a tap.
 let wantSound = true;
@@ -176,8 +188,8 @@ function render() {
   const waiting = active.filter((t) => t.state === "New").length;
   $("#calls").innerHTML = calls
     .map(
-      (c, i) =>
-        `<div class="call"><strong>Table ${String(c.seat).padStart(2, "0")}</strong><span>${c.kind === "Bill" ? "Wants the bill" : "Needs a waiter"}</span><time data-time="${c.placed}"></time><button class="go" data-attend="${i}">On my way</button></div>`,
+      (c) =>
+        `<div class="call"><strong>Table ${String(c.seat).padStart(2, "0")}</strong><span>${c.kind === "Bill" ? "Wants the bill" : "Needs a waiter"}</span><time data-time="${c.placed}"></time><button class="go" data-attend="${callKey(c)}">On my way</button></div>`,
     )
     .join("");
   const attention = (captain ? active.filter((t) => t.state === "Ready").length : waiting) + calls.length;
@@ -258,6 +270,17 @@ function glide(before) {
     if (!from && !first && a.classList.contains(due)) a.classList.add("fresh");
   }
 }
+// While a finger is on the screen nothing moves under it, so a tap always lands on what was pressed.
+let pressing = false,
+  late = false;
+addEventListener("pointerdown", () => (pressing = true), true);
+for (const type of ["pointerup", "pointercancel"])
+  addEventListener(type, () =>
+    setTimeout(() => {
+      pressing = false;
+      if (late && started) render();
+      late = false;
+    }, 60), true);
 async function refresh() {
   if (pending) return (again = true);
   pending = true;
@@ -296,7 +319,8 @@ async function refresh() {
     const key = JSON.stringify([open, list, calls, tableCount]);
     if (key !== version) {
       version = key;
-      render();
+      if (pressing) late = true;
+      else render();
     }
     // Repeat every 20 seconds until someone picks the order or request up.
     if (
@@ -340,6 +364,11 @@ async function change(path, body, button) {
   } catch (e) {
     error.textContent = e.name === "AbortError" ? "No answer from the server. Checking…" : e.message;
     version = "";
+    // Put the order or request back as it was; the next check brings the true state.
+    if (started && path === "/advance")
+      list = list.map((t) => (t.id === body.id && t.state === body.to ? { ...t, state: body.from } : t));
+    if (started && path === "/attend" && !calls.includes(body)) calls = [...calls, body];
+    if (started) render();
   } finally {
     button.disabled = false;
     if (path === "/advance") moving.delete(body.id);
@@ -355,7 +384,8 @@ document.addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   const { view, seat: s, id, to, attend } = b.dataset;
-  if (attend != null) change("/attend", calls[+attend], b);
+  const call = attend && calls.find((c) => callKey(c) === attend);
+  if (call) change("/attend", call, b);
   if (view) {
     filter = view;
     render();

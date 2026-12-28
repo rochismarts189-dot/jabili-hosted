@@ -26,12 +26,13 @@ export async function handleDataBridge(request, env) {
       return Response.json({results},{headers:{'Cache-Control':'no-store'}});
     }catch(error){console.error('Data bridge rejected request',error?.name);return Response.json({error:'Data request failed'},{status:400});}
   }
-  if(/^\/internal\/media\/[a-f0-9-]{36}\.webp$/.test(url.pathname)) {
+  if(/^\/internal\/media\/[a-f0-9-]{36}\.(webp|jpg)$/.test(url.pathname)) {
+    const type=url.pathname.endsWith('.jpg')?'image/jpeg':'image/webp';
     const key='vercel-demo/'+url.pathname.slice('/internal/'.length);
-    if(request.method==='GET'){const object=await env.BUCKET.get(key);return object?new Response(object.body,{headers:{'Content-Type':'image/webp'}}):denied();}
+    if(request.method==='GET'){const object=await env.BUCKET.get(key);return object?new Response(object.body,{headers:{'Content-Type':type}}):denied();}
     if(request.method==='PUT'){
       const bytes=await request.arrayBuffer();if(bytes.byteLength>5000000)return Response.json({error:'Image too large'},{status:413});
-      await env.BUCKET.put(key,bytes,{httpMetadata:{contentType:'image/webp'}});return Response.json({ok:true});
+      await env.BUCKET.put(key,bytes,{httpMetadata:{contentType:type}});return Response.json({ok:true});
     }
   }
   return denied();

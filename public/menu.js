@@ -315,7 +315,10 @@ function render() {
   const overview = document.createElement("div");
   overview.className = "menu-overview";
   overview.innerHTML = `<div><span class="eyebrow">Find your favourite</span><h2>${term ? (close && matches.length ? "Close matches" : "Search results") : "Our menu"}</h2><p>${matches.length} ${matches.length === 1 ? "dish" : "dishes"} · ${groups.length} ${groups.length === 1 ? "category" : "categories"}</p></div><label class="category-jump">Browse a category<select aria-label="Jump to category"><option value="">Choose a category</option>${groups.map((g, i) => `<option value="${i}">${esc(heading(g))} (${matches.filter(d => d.category === g).length})</option>`).join("")}</select></label>`;
-  overview.querySelector("select").onchange = (e) => { if (e.target.value !== "") jump(Number(e.target.value)); };
+  overview.querySelector("select").onchange = (e) => {
+    if (e.target.value !== "") jump(Number(e.target.value));
+    e.target.value = ""; // So the same category can be chosen again.
+  };
   book.prepend(overview);
   if (!term) effects.reveal(book);
   update();
@@ -356,6 +359,8 @@ function search() {
     scrollTo(0, $("header").offsetHeight + $(".bar").offsetHeight);
 }
 query.oninput = search;
+// The Search key puts the phone keyboard away.
+query.onkeydown = (e) => e.key === "Enter" && !e.isComposing && query.blur();
 $("#prev").onclick = () => nav.scrollBy(-nav.clientWidth * 0.72, 0);
 $("#next").onclick = () => nav.scrollBy(nav.clientWidth * 0.72, 0);
 function show(title, html) {
@@ -365,6 +370,7 @@ function show(title, html) {
   dlg.scrollTop = 0;
 }
 $("#close").onclick = () => dlg.close();
+backCloses(dlg);
 dlg.onclose = () => focusBefore?.focus({ preventScroll: true });
 dlg.onclick = (e) => {
   if (
@@ -705,7 +711,7 @@ function selection() {
 function pendingView() {
   show(
     "Table " + seat,
-    `<p role="status">${sending ? "Sending your order…" : "The kitchen has not confirmed this order yet. Retry to check the same ticket."}</p>
+    `<p role="status">${sending ? "Sending your order…" : "Your order is not confirmed yet. Check your internet connection, then retry. It will only be ordered once."}</p>
  ${pending.items.map((c) => "<p>" + c.qty + " × " + lineName(c) + "</p>").join("")}
  <button class="primary" id="retry" ${sending ? "disabled" : ""}>Check or retry</button>`,
   );
