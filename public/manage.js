@@ -39,8 +39,8 @@ async function api(url, data) {
           body: data instanceof Blob ? data : JSON.stringify(data),
         },
   );
-  let value = await r.json();
-  if (!r.ok) throw Error(value.error || "Could not complete request");
+  const value = await r.json().catch(() => ({ error: "The server did not answer properly. Please try again." }));
+  if (!r.ok || value.error) throw Error(value.error || "Could not complete request");
   return value;
 }
 // Every failure ends up here, in plain words.
@@ -277,8 +277,12 @@ $("png").addEventListener("click", async e => {
     } finally { URL.revokeObjectURL(svgUrl); }
   } catch (error) { msg(error.message); }
 });
+// Set while a dish is being saved, because its photo can take a few seconds to upload.
+let saving = null;
+dlg.addEventListener("close", () => (saving = null));
 function edit(d) {
   editing = d;
+  saving = null;
   $("edit").reset();
   $("err").textContent = "";
   if (d.spice && ![...$("spice").options].some((o) => o.value === d.spice))
@@ -308,6 +312,15 @@ $("delete").onclick = () => {
 };
 $("edit").onsubmit = async (e) => {
   e.preventDefault();
+  if (saving) return;
+  const mine = (saving = {});
+  try {
+    await saveDish(mine);
+  } finally {
+    if (saving === mine) saving = null;
+  }
+};
+async function saveDish(mine) {
   const d = { ...editing };
   for (const k of fields) d[k] = $(k).value.trim();
   d.category = $("cat").value.trim();
@@ -331,8 +344,11 @@ $("edit").onsubmit = async (e) => {
       };
     });
   if ($("remove").checked) delete d.image;
-  if ($("photo").files.length)
+  if ($("photo").files.length) {
+    $("err").textContent = "Uploading the photo…";
     d.image = (await api("/upload", await webpPhoto($("photo").files[0]))).image;
+    if (saving !== mine) return; // Cancelled in the meantime.
+  }
   const order = [...new Set([...cats(), d.category])];
   rows = rows.filter((x) => x !== editing);
   const group = rows.filter((x) => x.category === d.category);
@@ -343,7 +359,7 @@ $("edit").onsubmit = async (e) => {
   dlg.close();
   find.value = "";
   changed(d.category);
-};
+}
 $("save").onclick = async () => {
   const snapshot = JSON.stringify(rows);
   rev = (await api("/save", { rows, rev })).rev;
@@ -460,19 +476,23 @@ function sheet(a) {
     .filter((r) => r.some((x) => x != null && x !== ""))
     .map((row) => Object.fromEntries(keys.map((k, i) => [k, row[i] ?? ""])));
 }
-function normalize(a) {
+function normalize(a, taken = []) {
   if (!Array.isArray(a) || !a.length) throw Error("No menu rows found");
+  const ids = new Set(taken);
   return a.map((raw) => {
     const d = {
       ...blank(),
       ...raw,
-      category: raw.category?.trim(),
-      name: raw.name?.trim(),
+      category: String(raw?.category ?? "").trim(),
+      name: String(raw?.name ?? "").trim(),
     };
+    // Adding a menu that was exported from here must not repeat its dish numbers.
+    if (!d.id || ids.has(d.id)) d.id = crypto.randomUUID();
+    ids.add(d.id);
     if (!d.category || !d.name)
       throw Error("Every row needs a category and name");
     d.type =
-      { veg: "v", "non-veg": "n", mixed: "m" }[d.type?.toLowerCase()] ||
+      { veg: "v", "non-veg": "n", mixed: "m" }[String(d.type ?? "").toLowerCase()] ||
       d.type ||
       "u";
     d.price =
@@ -584,7 +604,7 @@ $("parse").onclick = () =>
   );
 for (const action of ["replace", "append"])
   $(action).onclick = () => {
-    let a = normalize(JSON.parse($("data").value));
+    const a = normalize(JSON.parse($("data").value), action === "append" ? rows.map((d) => d.id) : []);
     if (
       !confirm("Confirm review of " + a.length + " dishes and " + action + "?")
     )

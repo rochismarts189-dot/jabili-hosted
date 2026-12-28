@@ -485,7 +485,25 @@ const token = new URLSearchParams(location.search).get("t") || "";
 const scope = "jabili-" + token;
 // Guests who scanned a table code get a shorter header on phones.
 if (token) document.documentElement.classList.add("scanned");
-function remember() {
+// Scanning the code again opens a new tab. Orders sent from this phone in the last 6 hours stay with the guest.
+const visitKey = "jabili-visit-" + token,
+  recent = (time) => time > Date.now() - 6 * 3600000;
+function visit() {
+  try {
+    const { orders = [], pending } = JSON.parse(localStorage.getItem(visitKey)) || {};
+    return { orders: orders.filter((t) => recent(t.placed)), pending: pending && recent(pending.at) ? pending : null };
+  } catch {
+    return { orders: [], pending: null };
+  }
+}
+const withOrders = (mine, others) =>
+  [...mine, ...others.filter((o) => !mine.some((t) => t.receipt === o.receipt))].sort((a, b) => b.id - a.id);
+function remember(gone) {
+  try {
+    const orders = withOrders(historyList, visit().orders).filter((t) => t.receipt !== gone);
+    if (token && (orders.length || pending)) localStorage.setItem(visitKey, JSON.stringify({ orders, pending }));
+    else localStorage.removeItem(visitKey);
+  } catch {}
   try {
     sessionStorage.setItem(
       scope,
@@ -518,11 +536,13 @@ function restore(data) {
   intakeOpen = data.open !== false;
   seat = data.seat || 0;
   try {
-    const saved = JSON.parse(sessionStorage.getItem(scope) || "{}");
+    const before = sessionStorage.getItem(scope),
+      saved = JSON.parse(before || "{}");
     cart = Array.isArray(saved.cart) ? saved.cart : [];
     notes = typeof saved.notes === "string" ? saved.notes : "";
-    historyList = Array.isArray(saved.historyList) ? saved.historyList : [];
-    pending = saved.pending || null;
+    const last = seat ? visit() : { orders: [] };
+    historyList = withOrders(Array.isArray(saved.historyList) ? saved.historyList : [], last.orders);
+    pending = (before ? saved.pending : last.pending) || null;
   } catch {}
   if (seat) {
     document.body.classList.add("dining");
@@ -703,7 +723,7 @@ function selection() {
         crypto.getRandomValues(new Uint8Array(24)),
         (b) => b.toString(16).padStart(2, "0"),
       ).join("");
-      pending = { receipt, items, token, note: notes };
+      pending = { receipt, items, token, note: notes, at: Date.now() };
       remember();
       sendTicket();
     };
@@ -723,7 +743,7 @@ async function sendTicket() {
   pendingView();
   try {
     const t = await post("/order", pending);
-    historyList.unshift({ ...t, receipt: pending.receipt });
+    historyList = withOrders([{ ...t, receipt: pending.receipt }], historyList);
     pending = null;
     cart = [];
     notes = "";
@@ -920,7 +940,16 @@ async function poll() {
     else drawCalls();
     await Promise.all(
       historyList.filter(activeTicket).map(async (t) => {
-        const fresh = await post("/track", { token, receipt: t.receipt });
+        const fresh = await post("/track", { token, receipt: t.receipt }).catch((e) => {
+          if (e.code !== 404) throw e;
+        });
+        if (!fresh) {
+          // The restaurant no longer has this order.
+          historyList = historyList.filter((o) => o !== t);
+          remember(t.receipt);
+          drawHistory();
+          return;
+        }
         if (fresh.state !== t.state) {
           Object.assign(t, fresh);
           remember();

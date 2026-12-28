@@ -52,8 +52,8 @@ async function api(path, data) {
         : {}),
     });
     if (r.status === 401) login(path);
-    const result = await r.json();
-    if (!r.ok) throw Error(result.error || "Check connection");
+    const result = await r.json().catch(() => ({ error: "The server did not answer properly. Please try again." }));
+    if (!r.ok || result.error) throw Error(result.error || "Check connection");
     return result;
   } catch (e) {
     // Browsers each word a lost connection differently.
@@ -271,16 +271,21 @@ function glide(before) {
   }
 }
 // While a finger is on the screen nothing moves under it, so a tap always lands on what was pressed.
-let pressing = false,
+let pressing,
   late = false;
-addEventListener("pointerdown", () => (pressing = true), true);
-for (const type of ["pointerup", "pointercancel"])
-  addEventListener(type, () =>
-    setTimeout(() => {
-      pressing = false;
-      if (late && started) render();
-      late = false;
-    }, 60), true);
+const release = () => {
+  clearTimeout(pressing);
+  pressing = 0;
+  if (late && started) render();
+  late = false;
+};
+const hold = (ms) => {
+  clearTimeout(pressing);
+  pressing = setTimeout(release, ms);
+};
+// A browser can forget to report a release, so a new order never waits longer than this.
+addEventListener("pointerdown", () => hold(1200), true);
+for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => hold(60), true);
 async function refresh() {
   if (pending) return (again = true);
   pending = true;
@@ -362,7 +367,8 @@ async function change(path, body, button) {
     await api(path, body);
     return true;
   } catch (e) {
-    error.textContent = e.name === "AbortError" ? "No answer from the server. Checking…" : e.message;
+    // When signed out, the sign-in form already says so.
+    if ($("#auth").hidden) error.textContent = e.name === "AbortError" ? "No answer from the server. Checking…" : e.message;
     version = "";
     // Put the order or request back as it was; the next check brings the true state.
     if (started && path === "/advance")
