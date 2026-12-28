@@ -1310,6 +1310,7 @@ footer { margin-top: 30px; background: #123c30; color: #ecedda; border-radius: 2
 .manager-app #signin p { color: #6f7d69; font-size: 15px; }
 .manager-app #signin .primary { width: 100%; margin-top: 16px; }
 .manager-app #save, .manager-app #export, .manager-app #add { border: 1px solid #cedbc7; border-radius: 7px; background: white; }
+.manager-app #add { color: var(--ink); }
 .manager-app #publish { border-radius: 7px; }
 .manager-app details { scroll-margin-top: 20px; }
 .manager-app #menuEditor { scroll-margin-top: 20px; }
