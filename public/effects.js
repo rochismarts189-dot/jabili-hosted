@@ -44,6 +44,7 @@ const effects = (() => {
     },
     // The dish photo flies to the order button.
     added(id) {
+      navigator.vibrate?.(12);
       if (calm.matches) return;
       const onScreen = (e) => {
         const r = e.getBoundingClientRect();

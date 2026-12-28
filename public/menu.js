@@ -1,5 +1,5 @@
 const $ = (q) => document.querySelector(q),
-  $$ = (q) => [...document.querySelectorAll(q)];
+  $$ = (q, inside = document) => [...inside.querySelectorAll(q)];
 const esc = (s) =>
   String(s ?? "")
     .replaceAll("&", "&amp;")
@@ -303,7 +303,7 @@ function render() {
           }
           const opts = options(d),
             desc = d.description || opts.map((v) => v.name).join(" · ");
-          html += `<article class="${d.featured ? "feature" : ""}"><button class="dish" data-id="${d.id}">${thumb(d)}${mark(d.type === "m" && filter !== "all" ? filter : d.type)}<span class="details">${d.featured ? "<small>✦ &nbsp; Jabili Special</small>" : ""}${telugu && d.te ? '<span class="teName" lang="te">' + esc(d.te) + '</span><span class="enName">' + esc(d.name) + "</span>" : esc(d.name)}${desc ? "<em>" + esc(desc) + "</em>" : ""}${tags(d)}</span><span class="cost">${d.available ? price(d) : "Unavailable"}</span></button>${d.available && !askOnly(d) ? '<button class="plus" aria-label="Add ' + esc(d.name) + ' to selection" data-add="' + d.id + '"><span>+</span></button>' : ""}</article>`;
+          html += `<article class="${d.featured ? "feature" : ""}"><button class="dish" data-id="${d.id}">${thumb(d)}${mark(d.type === "m" && filter !== "all" ? filter : d.type)}<span class="details">${d.featured ? "<small>✦ &nbsp; Jabili Special</small>" : ""}${telugu && d.te ? '<span class="teName" lang="te">' + esc(d.te) + '</span><span class="enName">' + esc(d.name) + "</span>" : esc(d.name)}${desc ? "<em>" + esc(desc) + "</em>" : ""}${tags(d)}</span><span class="cost">${d.available ? price(d) : "Unavailable"}</span></button>${d.available && !askOnly(d) ? '<span class="stepper"><button class="less" aria-label="Remove one ' + esc(d.name) + '" data-less="' + d.id + '">−</button><b class="qty" aria-live="polite"></b><button class="plus" aria-label="Add ' + esc(d.name) + ' to selection" data-add="' + d.id + '"><span>+</span></button></span>' : ""}</article>`;
         }
         if (last) html += "</div>";
         return `<section><div class="chapter caps">Menu &nbsp; / &nbsp; ${String(i + 1).padStart(2, "0")}</div><h2>${words.join(" ")} <i>${end}</i></h2><div class="columns">${html}</div></section>`;
@@ -322,6 +322,7 @@ function render() {
   sync();
 }
 function sync() {
+  $("#jump").classList.toggle("up", scrollY > book.offsetTop);
   const y = $(".sticky").offsetHeight + 18;
   let i = sections.findLastIndex((s) => s.getBoundingClientRect().top <= y);
   if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2)
@@ -389,13 +390,13 @@ $(".hero-link").onclick = (e) => {
       : "smooth",
   });
 };
-$("#index").onclick = () =>
+$("#index").onclick = $("#jump").onclick = () =>
   show(
     "Menu index",
     groups
       .map(
         (g, i) =>
-          `<button class="line" data-go="${i}">${esc(telugu ? heading(g) : g)}<span>↗</span></button>`,
+          `<button class="line" data-go="${i}"${i === active ? ' aria-current="true"' : ""}><span>${esc(telugu ? heading(g) : g)}</span><small>${$$("article", sections[i]).length}</small></button>`,
       )
       .join("") || "Clear your search to see categories.",
   );
@@ -419,7 +420,7 @@ ${[telugu ? d.te && d.name : d.te, d.description, d.allergens && "Allergens: " +
   .map((v) => "<p>" + esc(v) + "</p>")
   .join("")}
 ${opts.length ? opts.map((v, i) => `<label class="line${priced && v.price == null ? " unpriced" : ""}"><input type="radio" name="choice" value="${i}" ${i === first ? "checked" : ""} ${priced && v.price == null ? "disabled" : ""}>${esc(v.name)}<strong>${money(v.price)}</strong></label>`).join("") : "<h3>" + price(d) + "</h3>"}
-${!d.available ? "<p>Temporarily unavailable</p>" : askOnly(d) ? "<p>Please ask our staff for today’s price and to order this dish.</p>" : '<button class="primary" id="choose">Add to order</button>'}`,
+${!d.available ? "<p>Temporarily unavailable</p>" : askOnly(d) ? "<p>Please ask our staff for today’s price and to order this dish.</p>" : '<button class="primary" id="choose"></button>'}`,
   );
   // Small originals are shown at their own size rather than stretched.
   const img = $("#panel .frame img");
@@ -431,11 +432,20 @@ ${!d.available ? "<p>Temporarily unavailable</p>" : askOnly(d) ? "<p>Please ask 
       );
     img.complete ? fit() : (img.onload = fit);
   }
-  if ($("#choose"))
+  if ($("#choose")) {
+    const chosen = () => opts[$("input[name=choice]:checked")?.value];
+    const label = () => {
+      const cost = opts.length ? chosen()?.price : d.price;
+      $("#choose").textContent =
+        "Add to order" + (cost == null ? "" : " · " + money(cost));
+    };
+    label();
+    for (const input of $$("input[name=choice]")) input.onchange = label;
     $("#choose").onclick = () => {
-      add(d, opts[$("input[name=choice]:checked")?.value]);
+      add(d, chosen());
       dlg.close();
     };
+  }
 }
 function add(d, v) {
   if (pending) return;
@@ -600,10 +610,13 @@ function update() {
     const n = cart
       .filter((c) => c.id === b.dataset.add)
       .reduce((a, c) => a + c.qty, 0);
-    b.firstChild.textContent = n || "+";
-    b.classList.toggle("picked", !!n);
+    const box = b.closest(".stepper"),
+      qty = box.querySelector(".qty");
+    if (qty.textContent !== String(n || "")) qty.textContent = n || "";
+    box.classList.toggle("on", !!n);
   }
 }
+const quickNotes = ["Less spicy", "Extra spicy", "No onion", "Less oil", "Serve all together"];
 function selection() {
   if (pending) {
     pendingView();
@@ -626,18 +639,38 @@ function selection() {
  ${blocked.length ? "<p>Ask staff for the final price of " + blocked.map(lineName).join(", ") + ". Remove these items to send the rest.</p>" : ""}
  ${
    seat
-     ? `<label class="memo">Note for the kitchen (optional)<textarea id="note" maxlength="180" rows="2" placeholder="Any requests?">${esc(notes)}</textarea></label><small>Pay at the restaurant. Tell staff directly about any allergies.</small>
+     ? `<label class="memo">Note for the kitchen (optional)<textarea id="note" maxlength="180" rows="2" placeholder="Any requests?">${esc(notes)}</textarea></label><div class="chips" role="group" aria-label="Quick requests">${quickNotes.map((n) => `<button data-note="${n}" aria-pressed="false">${n}</button>`).join("")}</div><small>Pay at the restaurant. Tell staff directly about any allergies.</small>
  <button class="primary" id="submitOrder" ${blocked.length || !intakeOpen ? "disabled" : ""}>${submitText()}</button>`
      : "<p>Scan your table code to order, or show this list to staff.</p>"
  }
  <button id="clear">Clear selection</button>`
       : "<p>Your list is empty. Tap + beside a dish to add it.</p>",
   );
-  if ($("#note"))
+  if ($("#note")) {
+    const parts = () => notes.split(",").map((n) => n.trim()).filter(Boolean);
+    const showChips = () => {
+      for (const chip of $$("[data-note]"))
+        chip.setAttribute("aria-pressed", String(parts().includes(chip.dataset.note)));
+    };
+    showChips();
     $("#note").oninput = (e) => {
       notes = e.target.value;
       remember();
+      showChips();
     };
+    for (const chip of $$("[data-note]"))
+      chip.onclick = () => {
+        const text = chip.dataset.note,
+          opposite = { "Less spicy": "Extra spicy", "Extra spicy": "Less spicy" }[text];
+        const next = parts().includes(text)
+          ? parts().filter((n) => n !== text)
+          : [...parts().filter((n) => n !== opposite), text];
+        if (next.join(", ").length > 180) return;
+        notes = $("#note").value = next.join(", ");
+        remember();
+        showChips();
+      };
+  }
   if ($("#submitOrder"))
     $("#submitOrder").onclick = () => {
       if (sending || pending) return;
@@ -672,6 +705,7 @@ async function sendTicket() {
     update();
     statusBar();
     showOrders();
+    moments.play(t);
   } catch (e) {
     if (e.code >= 400 && e.code < 500) {
       pending = null;
@@ -705,6 +739,7 @@ function statusBar() {
   b.hidden = !historyList.length;
   if (b.hidden) return;
   const t = historyList.find(activeTicket) || historyList[0];
+  b.dataset.state = t.state;
   b.textContent =
     "#" + t.id + " · " + ({ New: "Sent", Ready: "Ready" }[t.state] || labelFor[t.state]) + "  ↗";
 }
@@ -741,9 +776,42 @@ function drawHistory() {
   $("#tickets").innerHTML = historyList
     .map(
       (t) =>
-        `<div class="receipt"><strong>#${t.id} · ${labelFor[t.state]}</strong>${progress(t.state)}${t.items.map((i) => "<div>" + i.qty + " × " + lineName(i) + "</div>").join("")}<small>${esc(t.note)}</small><b>${money(t.total)}</b></div>`,
+        `<div class="receipt"><strong>#${t.id} · ${labelFor[t.state]}</strong>${progress(t.state)}${t.items.map((i) => "<div>" + i.qty + " × " + lineName(i) + "</div>").join("")}<small>${esc(t.note)}</small><b>${money(t.total)}</b>${t.state === "Served" ? `<button class="again" data-again="${t.id}">Order these again</button>` : ""}</div>`,
     )
     .join("");
+}
+// Puts an earlier order back in the list to review. Nothing is sent until the guest confirms.
+function orderAgain(ticket) {
+  if (pending) return pendingView();
+  const missing = [];
+  for (const i of ticket.items) {
+    const d = rows.find(
+      (d) =>
+        d.available &&
+        d.name === i.name &&
+        d.category === i.category &&
+        d.sub === i.sub &&
+        (d.variants.length
+          ? d.variants.some((v) => v.name === i.option)
+          : !i.option),
+    );
+    if (!d) {
+      missing.push(lineName(i));
+      continue;
+    }
+    const c = cart.find((c) => c.id === d.id && c.option === (i.option || ""));
+    if (c) c.qty = Math.min(99, c.qty + i.qty);
+    else cart.push({ id: d.id, option: i.option || "", qty: i.qty });
+  }
+  update();
+  selection();
+  if (missing.length)
+    panel.prepend(
+      Object.assign(document.createElement("p"), {
+        className: "warn",
+        textContent: "Not available now: " + missing.join(", "),
+      }),
+    );
 }
 // Waiter and bill requests
 let calls = [],
@@ -872,6 +940,8 @@ document.addEventListener("click", (e) => {
   if (!b) return;
   const { go, id, add: plus, filter: f, more, minus } = b.dataset;
   if (go != null) jump(+go);
+  if (b.dataset.again)
+    orderAgain(historyList.find((t) => String(t.id) === b.dataset.again));
   if (f || b.id === "reset") {
     filter = f || "all";
     if (!f) query.value = "";
@@ -879,6 +949,18 @@ document.addEventListener("click", (e) => {
       x.setAttribute("aria-pressed", x.dataset.filter === filter),
     );
     search();
+  }
+  if (b.dataset.less) {
+    if (pending) return pendingView();
+    // For dishes with choices, take away the choice added last.
+    const c = cart.findLast((c) => c.id === b.dataset.less);
+    if (!c) return;
+    c.qty--;
+    cart = cart.filter((c) => c.qty);
+    update();
+    // The minus button disappears at zero, so keep keyboard focus nearby.
+    if (!cart.some((c) => c.id === b.dataset.less))
+      b.closest(".stepper").querySelector(".plus").focus({ preventScroll: true });
   }
   if (id || plus) {
     if (pending) return pendingView();
