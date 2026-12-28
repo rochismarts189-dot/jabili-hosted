@@ -148,6 +148,8 @@ sqlite.prepare('UPDATE service SET last_staff=last_staff-60000').run();
 assert.equal((await call('/track',{token,receipt:'1'.repeat(48)})).data.seen,true,'A device with alerts counts as watching');
 await call('/queue',undefined,counter); assert.deepEqual((await rung('order')).map(x=>x[0]),['counter'],'With the counter open, the captain is not disturbed');
 await call('/alerts',{endpoint:'https://fcm.googleapis.com/gone'},counter); await rung('call'); assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM alerts WHERE endpoint LIKE '%gone'").get().n,0,'Devices that left are forgotten');
+{ const real=globalThis.fetch; let tries=0; globalThis.fetch=async()=>{ tries++; if(tries===1) throw new DOMException('slow','TimeoutError'); return new Response(null,{status:tries===2?503:201}); };
+try { await ring(env.DB,'order',origin); } finally { globalThis.fetch=real; } assert.equal(tries,3,'An alert is sent again after a network problem'); }
 assert.ok((await call('/alerts',undefined,counter)).data.lines.includes('Wants the bill · Table 1'));
 await call('/advance',{id:alone.data.id,from:'Preparing',to:'Ready'},counter); assert.ok((await call('/alerts',undefined,captain)).data.lines.includes('Ready to serve · Table 1')); await call('/advance',{id:alone.data.id,from:'Ready',to:'Served'},captain);
 await call('/alerts',{endpoint:'https://fcm.googleapis.com/captain',off:true},captain); await call('/alerts',{endpoint:'https://fcm.googleapis.com/counter',off:true},counter);

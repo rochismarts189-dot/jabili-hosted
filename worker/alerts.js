@@ -47,7 +47,14 @@ export async function ring(db, kind, origin) {
     try {
       const audience = new URL(endpoint).origin;
       if (!passes.has(audience)) passes.set(audience, pass(audience));
-      const answer = await fetch(endpoint, { method: 'POST', headers: { Authorization: await passes.get(audience), TTL: '900', Urgency: 'high', Topic: 'jabili' }, signal: AbortSignal.timeout(8000) });
+      const headers = { Authorization: await passes.get(audience), TTL: '900', Urgency: 'high', Topic: 'jabili' };
+      // A short network problem must not lose an order's alert. A repeat replaces the first one on the device.
+      let answer;
+      for (const [pause, limit] of [[0, 4000], [1000, 6000], [2000, 8000]]) {
+        if (pause) await new Promise(r => setTimeout(r, pause));
+        answer = await fetch(endpoint, { method: 'POST', headers, signal: AbortSignal.timeout(limit) }).catch(e => ({ status: e?.name }));
+        if (answer.ok || (answer.status >= 400 && answer.status < 500 && answer.status !== 429)) break;
+      }
       // The browser was removed or alerts were switched off there.
       if ([404, 410].includes(answer.status)) await db.prepare('DELETE FROM alerts WHERE endpoint=?').bind(endpoint).run();
       else if (!answer.ok) console.error('Alert refused', audience, answer.status);

@@ -289,7 +289,8 @@ article { background: white; border-color: #dbe3d5; border-radius: 12px; box-sha
 #auth h1 { font-size: 38px; }
 .auth-copy { background: transparent; color: #6b7b64; font-size: 15px; padding: 0; }
 #auth label { display: block; text-align: left; font-size: 14px; }
-#auth input { margin-top: 8px; border-color: #cbd9c3; }
+/* iPhones zoom into boxes with letters under 16px. */
+#auth input { font-size: 16px; margin-top: 8px; border-color: #cbd9c3; }
 @media(max-width:700px) {
  .service-workflow { grid-template-columns: 1fr 1fr; }
  .service-workflow > div { padding: 13px; }

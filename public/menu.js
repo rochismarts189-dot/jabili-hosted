@@ -786,7 +786,7 @@ function statusBar() {
   const t = historyList.find(activeTicket) || historyList[0];
   b.dataset.state = t.state;
   b.textContent =
-    "#" + t.id + " · " + (unanswered(t) ? "Please tell staff" : { New: "Sent", Ready: "Ready" }[t.state] || labelFor[t.state]) + "  ↗";
+    "#" + t.id + " · " + (unanswered(t) ? "Please tell staff" : { New: "Sent", Ready: "Ready" }[t.state] || labelFor[t.state]) + "  ↗︎";
 }
 function showOrders() {
   show(

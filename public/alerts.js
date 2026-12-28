@@ -58,7 +58,7 @@ const alerts = (() => {
   // Called after every sign-in, so a device that already said yes keeps ringing.
   function ready() {
     if (!works) {
-      if (apple) say("To get alerts on this iPhone or iPad: tap Share, then Add to Home Screen, and open Jabili from there.");
+      if (apple) say("To get alerts on this iPhone or iPad: tap Share, then Add to Home Screen. Open Jabili from there and sign in once more.");
       else prompt.hidden = true;
     } else if (Notification.permission === "granted") {
       inTime(connect()).then(() => (prompt.hidden = true), failed);

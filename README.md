@@ -33,7 +33,7 @@ Guests can still order. Nothing has to be switched over:
 
 Phone ordering ends 6 hours after the last staff screen was closed, or at once with **Pause orders**. After pausing, use **Resume orders** to open it again.
 
-Alerts need the internet and a signed-in device. On the Windows computer, Chrome or Edge must still be running, even if the page is closed. On an iPhone or iPad, open the captain page in Safari, tap **Share**, then **Add to Home Screen**, and turn alerts on from there. The notification service only wakes the device; no order details pass through it.
+Alerts need the internet and a signed-in device. On the Windows computer, Chrome or Edge must still be running, even if the page is closed. On an iPhone or iPad, open the captain page in Safari, tap **Share**, then **Add to Home Screen**. Open it from there, sign in once more and turn alerts on. The notification service only wakes the device; no order details pass through it.
 
 ## Logins
 

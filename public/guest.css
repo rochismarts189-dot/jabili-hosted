@@ -48,7 +48,7 @@ nav button:hover { background: #ffffff1a; }
 .menu-overview p, .category-jump { color: #cbd8cd; }
 .menu-overview .eyebrow, #book h3 { color: var(--champagne); }
 .menu-overview h2 { letter-spacing: -.02em; }
-.category-jump select { background: #fffaf0; border-color: #e2c78f; color: #14382d; }
+.category-jump select { font-size: 16px; background: #fffaf0; border-color: #e2c78f; color: #14382d; }
 .empty { color: var(--cream); }
 #book section { border-color: #f3d69b2b; }
 #book section > h2 { position: relative; padding-bottom: 14px; }
