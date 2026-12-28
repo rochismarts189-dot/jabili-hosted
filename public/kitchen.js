@@ -12,6 +12,8 @@ let list = [],
   clock = 0,
   sound,
   ring = false,
+  lastChime = 0,
+  awake,
   started = false,
   version = "",
   pending = false,
@@ -57,6 +59,7 @@ function login() {
 }
 $("#auth").onsubmit = async (e) => {
   e.preventDefault();
+  if (wantSound) enableSound(); // Signing in is the tap browsers require for audio.
   try {
     await api("/login", { password: $("#pass").value });
     $("#pass").value = "";
@@ -70,15 +73,57 @@ $("#leave").onclick = async () => {
   await api("/logout", {});
   location.reload();
 };
-$("#sound").onclick = async () => {
-  sound ??= new AudioContext();
-  await sound.resume();
-  ring = !ring;
+// Sound is on unless this device turned it off. Browsers only allow it after a tap.
+let wantSound = true;
+try {
+  wantSound = localStorage.getItem("kitchenSound") !== "off";
+} catch {}
+function showSound() {
+  ring = wantSound && sound?.state === "running";
   $("#sound").textContent = ring ? "Sound on" : "Sound off";
-  if (ring) chime();
-};
+  $("#soundPrompt").hidden = ring || !wantSound;
+}
+async function enableSound() {
+  try {
+    if (!sound) {
+      sound = new AudioContext();
+      sound.onstatechange = showSound;
+    }
+    await sound.resume();
+  } catch {}
+  showSound();
+}
+async function setSound(on) {
+  wantSound = on;
+  try {
+    localStorage.setItem("kitchenSound", on ? "on" : "off");
+  } catch {}
+  if (on) await enableSound();
+  showSound();
+  chime();
+}
+$("#sound").onclick = () => setSound(!ring);
+$("#soundPrompt").onclick = () => setSound(true);
+for (const type of ["click", "keydown"])
+  document.addEventListener(type, () => {
+    if (wantSound && !ring) enableSound();
+  });
+showSound();
+// Keep the kitchen screen on: guests cannot order while this page is asleep.
+async function stayAwake() {
+  if (!started || document.hidden || (awake && !awake.released)) return;
+  try {
+    awake = await navigator.wakeLock?.request("screen");
+  } catch {}
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !started) return;
+  stayAwake();
+  refresh();
+});
 function chime() {
   if (!ring) return;
+  lastChime = Date.now();
   for (const [i, f] of [660, 880].entries()) {
     const o = sound.createOscillator(),
       g = sound.createGain(),
@@ -107,6 +152,8 @@ function render() {
   const active = list.filter((t) => next[t.state]);
   for (const [id, state] of [["newTotal", "New"], ["preparingTotal", "Preparing"], ["readyTotal", "Ready"]])
     $("#" + id).textContent = active.filter(t => t.state === state).length;
+  const waiting = active.filter((t) => t.state === "New").length;
+  document.title = (waiting ? "(" + waiting + " new) " : "") + "Jabili · Kitchen";
   $("#tableTotal").textContent = new Set(active.map(t => t.seat)).size;
   const selected = list.filter((t) => !seat || t.seat === seat);
   const by = (f) =>
@@ -181,7 +228,13 @@ async function refresh() {
       version = key;
       render();
     }
-    if (fresh) chime();
+    // Repeat every 20 seconds until someone picks the new order up.
+    if (
+      fresh ||
+      (list.some((t) => t.state === "New") && Date.now() - lastChime > 20000)
+    )
+      chime();
+    stayAwake();
   } catch (e) {
     online = false;
     $("#sync").textContent = "Offline · reconnecting";
