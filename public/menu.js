@@ -59,29 +59,34 @@ const short = (s) =>
     "Our Indian Bread": "Indian Breads",
     "Selection of Pulao": "Pulao",
   })[s] || s;
+// At a table, a dish with no set price has to be agreed with staff first.
+const askOnly = (d) =>
+  !!seat &&
+  (d.variants.length ? options(d).every((v) => v.price == null) : d.price == null);
 let refs = {},
   embedded = {},
   compact = false;
 try {
   compact = sessionStorage.getItem("compact") === "yes";
 } catch {}
+// The version changes when the photo files do, because browsers keep them for a day.
+const photo = (d) =>
+  d.image || embedded[d.id] || "/dishes/" + d.id + ".webp?v=2";
 const hasRef = (d) => Object.hasOwn(refs, d.id) && refs[d.id] === d.name;
 const hasPhoto = (d) =>
   !(d.type === "m" && filter === "n") && (d.image || hasRef(d));
 function thumb(d) {
   if (!hasPhoto(d) || (d.type === "m" && filter === "n")) return "";
-  const src = d.image || embedded[d.id] || "/dishes/" + d.id + "-s.webp";
   return (
     '<img class="thumb" loading="lazy" decoding="async" width="90" height="76" src="' +
-    src +
+    photo(d) +
     '" alt="">'
   );
 }
 function picture(d, full = false) {
   if (!hasPhoto(d) || (d.type === "m" && filter === "n")) return "";
-  const url = d.image || embedded[d.id] || "/dishes/" + d.id + ".webp";
   const note = d.image ? "" : "AI illustration";
-  return `<span class="frame"><img loading="${full ? "eager" : "lazy"}" decoding="async" src="${url}" alt="${esc(d.name)}">${note ? "<small>" + note + (full ? " · Serving may vary" : "") + "</small>" : ""}</span>`;
+  return `<span class="frame"><img loading="${full ? "eager" : "lazy"}" decoding="async" src="${photo(d)}" alt="${esc(d.name)}">${note ? "<small>" + note + (full ? " · Serving may vary" : "") + "</small>" : ""}</span>`;
 }
 function gallery(matches) {
   const dishes = matches
@@ -135,24 +140,97 @@ function gallery(matches) {
   $("#forwardPlate").onclick = () => shift(1);
 }
 
-function render() {
-  const term = query.value.trim().toLowerCase();
-  const matches = rows.filter(
+// Search: every word must match, in any order. Spelling slips are only
+// considered for longer words that match nothing as typed.
+const fold = (s) =>
+  s
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/non[\s-]*veg(etarian)?/g, "nonveg")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
+    .replace(/(\p{L})\1+/gu, "$1")
+    .trim();
+const synonyms = {
+  shrimp: "prawn",
+  shrimps: "prawn",
+  fries: "fry",
+  szechuan: "schezwan",
+  sichuan: "schezwan",
+  parota: "paratha",
+  porota: "paratha",
+};
+// Fewest edits (including swapped letters) turning q into the start of word.
+function slips(q, word) {
+  let before = [],
+    prev = Array.from({ length: word.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= q.length; i++) {
+    const now = [i];
+    for (let j = 1; j <= word.length; j++) {
+      now[j] = Math.min(
+        prev[j] + 1,
+        now[j - 1] + 1,
+        prev[j - 1] + (q[i - 1] === word[j - 1] ? 0 : 1),
+      );
+      if (i > 1 && j > 1 && q[i - 1] === word[j - 2] && q[i - 2] === word[j - 1])
+        now[j] = Math.min(now[j], before[j - 2] + 1);
+    }
+    before = prev;
+    prev = now;
+  }
+  return Math.min(...prev);
+}
+function find(list, term) {
+  const wanted = fold(term).split(" ").filter(Boolean);
+  if (!wanted.length) return { matches: list, close: false };
+  const index = list.map(
     (d) =>
-      (filter === "all" ||
+      new Set(
+        fold(
+          [
+            d.name,
+            d.te,
+            d.category,
+            d.sub,
+            d.description,
+            { v: "veg", n: "non-veg", m: "veg non-veg" }[d.type],
+            ...options(d).map((v) => v.name),
+          ].join(" "),
+        ).split(" "),
+      ),
+  );
+  const vocabulary = [...new Set(index.flatMap((words) => [...words]))];
+  let close = false;
+  const hits = wanted.map((typed) => {
+    const w = synonyms[typed] || typed;
+    const exact = vocabulary.filter(
+      (v) => v.startsWith(w) || (w.length > 3 && v.includes(w)),
+    );
+    if (exact.length || w.length < 5) return exact;
+    const similar = vocabulary.filter(
+      (v) => v[0] === w[0] && slips(w, v) <= (w.length > 6 ? 2 : 1),
+    );
+    if (similar.length) close = true;
+    return similar;
+  });
+  return {
+    matches: list.filter((_, i) =>
+      hits.every((words) => words.some((w) => index[i].has(w))),
+    ),
+    close,
+  };
+}
+
+function render() {
+  const term = query.value.trim();
+  const { matches, close } = find(
+    rows.filter(
+      (d) =>
+        filter === "all" ||
         d.type === filter ||
-        (d.type === "m" && options(d).length)) &&
-      [
-        d.name,
-        d.te,
-        d.category,
-        d.sub,
-        d.description,
-        ...options(d).map((v) => v.name),
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(term),
+        (d.type === "m" && options(d).length),
+    ),
+    term,
   );
   groups = [...new Set(matches.map((d) => d.category))];
   nav.innerHTML = groups
@@ -175,7 +253,7 @@ function render() {
           }
           const opts = options(d),
             desc = d.description || opts.map((v) => v.name).join(" · ");
-          html += `<article class="${d.featured ? "feature" : ""}"><button class="dish" data-id="${d.id}">${thumb(d)}${mark(d.type === "m" && filter !== "all" ? filter : d.type)}<span class="details">${d.featured ? "<small>✦ &nbsp; Jabili Special</small>" : ""}${esc(d.name)}${d.te ? '<span lang="te">' + esc(d.te) + "</span>" : ""}${desc ? "<em>" + esc(desc) + "</em>" : ""}</span><span class="cost">${d.available ? price(d) : "Unavailable"}</span></button>${d.available ? '<button class="plus" aria-label="Add ' + esc(d.name) + ' to selection" data-add="' + d.id + '"><span>+</span></button>' : ""}</article>`;
+          html += `<article class="${d.featured ? "feature" : ""}"><button class="dish" data-id="${d.id}">${thumb(d)}${mark(d.type === "m" && filter !== "all" ? filter : d.type)}<span class="details">${d.featured ? "<small>✦ &nbsp; Jabili Special</small>" : ""}${esc(d.name)}${d.te ? '<span lang="te">' + esc(d.te) + "</span>" : ""}${desc ? "<em>" + esc(desc) + "</em>" : ""}</span><span class="cost">${d.available ? price(d) : "Unavailable"}</span></button>${d.available && !askOnly(d) ? '<button class="plus" aria-label="Add ' + esc(d.name) + ' to selection" data-add="' + d.id + '"><span>+</span></button>' : ""}</article>`;
         }
         if (last) html += "</div>";
         return `<section><div class="chapter caps">Menu &nbsp; / &nbsp; ${String(i + 1).padStart(2, "0")}</div><h2>${words.join(" ")} <i>${end}</i></h2><div class="columns">${html}</div></section>`;
@@ -186,7 +264,7 @@ function render() {
   if (!term) gallery(matches);
   const overview = document.createElement("div");
   overview.className = "menu-overview";
-  overview.innerHTML = `<div><span class="eyebrow">Find your favourite</span><h2>${term ? "Search results" : "Our menu"}</h2><p>${matches.length} dishes · ${groups.length} categories</p></div><label class="category-jump">Browse a category<select aria-label="Jump to category"><option value="">Choose a category</option>${groups.map((g, i) => `<option value="${i}">${esc(short(g))} (${matches.filter(d => d.category === g).length})</option>`).join("")}</select></label>`;
+  overview.innerHTML = `<div><span class="eyebrow">Find your favourite</span><h2>${term ? (close && matches.length ? "Close matches" : "Search results") : "Our menu"}</h2><p>${matches.length} ${matches.length === 1 ? "dish" : "dishes"} · ${groups.length} ${groups.length === 1 ? "category" : "categories"}</p></div><label class="category-jump">Browse a category<select aria-label="Jump to category"><option value="">Choose a category</option>${groups.map((g, i) => `<option value="${i}">${esc(short(g))} (${matches.filter(d => d.category === g).length})</option>`).join("")}</select></label>`;
   overview.querySelector("select").onchange = (e) => { if (e.target.value !== "") jump(Number(e.target.value)); };
   book.prepend(overview);
   update();
@@ -250,6 +328,16 @@ dlg.ontouchstart = (e) =>
 dlg.ontouchend = (e) => {
   if (start != null && e.changedTouches[0].clientY - start > 95) dlg.close();
 };
+$(".hero-link").onclick = (e) => {
+  e.preventDefault();
+  scrollTo({
+    top:
+      scrollY + book.getBoundingClientRect().top - $(".sticky").offsetHeight,
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "auto"
+      : "smooth",
+  });
+};
 $("#index").onclick = () =>
   show(
     "Menu index",
@@ -261,7 +349,12 @@ $("#index").onclick = () =>
       .join("") || "Clear your search to see categories.",
   );
 function detail(d) {
-  const opts = options(d);
+  const opts = options(d),
+    first = Math.max(
+      opts.findIndex((v) => v.price != null),
+      0,
+    ),
+    priced = opts.some((v) => v.price != null);
   show(
     d.name,
     `${picture(d, true)}<p>${mark(d.type)} ${types[d.type]} · ${esc(d.category)} ${esc(d.sub)}</p>
@@ -269,9 +362,19 @@ ${[d.te, d.description, d.spice, d.allergens && "Allergens — " + d.allergens]
   .filter(Boolean)
   .map((v) => "<p>" + esc(v) + "</p>")
   .join("")}
-${opts.length ? opts.map((v, i) => `<label class="line"><input type="radio" name="choice" value="${i}" ${i === 0 ? "checked" : ""}>${esc(v.name)}<strong>${money(v.price)}</strong></label>`).join("") : "<h3>" + price(d) + "</h3>"}
-${d.available ? '<button class="primary" id="choose">Add to order</button>' : "<p>Temporarily unavailable</p>"}`,
+${opts.length ? opts.map((v, i) => `<label class="line${priced && v.price == null ? " unpriced" : ""}"><input type="radio" name="choice" value="${i}" ${i === first ? "checked" : ""} ${priced && v.price == null ? "disabled" : ""}>${esc(v.name)}<strong>${money(v.price)}</strong></label>`).join("") : "<h3>" + price(d) + "</h3>"}
+${!d.available ? "<p>Temporarily unavailable</p>" : askOnly(d) ? "<p>Please ask our staff for today’s price and to order this dish.</p>" : '<button class="primary" id="choose">Add to order</button>'}`,
   );
+  // Small originals are shown at their own size rather than stretched.
+  const img = $("#panel .frame img");
+  if (img) {
+    const fit = () =>
+      img.parentElement.classList.toggle(
+        "small",
+        img.naturalWidth > 0 && img.naturalWidth < 250,
+      );
+    img.complete ? fit() : (img.onload = fit);
+  }
   if ($("#choose"))
     $("#choose").onclick = () => {
       add(d, opts[$("input[name=choice]:checked")?.value]);
@@ -301,6 +404,8 @@ let seat,
   pending = null;
 const token = new URLSearchParams(location.search).get("t") || "";
 const scope = "jabili-" + token;
+// Guests who scanned a table code get a shorter header on phones.
+if (token) document.documentElement.classList.add("scanned");
 function remember() {
   try {
     sessionStorage.setItem(
@@ -310,6 +415,26 @@ function remember() {
   } catch {}
 }
 let intakeOpen = true;
+const visitText = (data) =>
+  "Table " +
+  seat +
+  (!data.open
+    ? " · Orders paused"
+    : data.preview
+      ? " · Trial service"
+      : " · Dine in");
+const needsStaff = () =>
+  snapshot().some((c) => c.price == null || c.estimated);
+const submitText = () =>
+  intakeOpen
+    ? "Place order · Table " + seat
+    : "Orders paused · Please ask staff";
+function syncSubmit() {
+  const b = $("#submitOrder");
+  if (!b) return;
+  b.disabled = needsStaff() || !intakeOpen;
+  b.textContent = submitText();
+}
 function restore(data) {
   intakeOpen = data.open !== false;
   seat = data.seat || 0;
@@ -325,9 +450,7 @@ function restore(data) {
     $("#welcome").textContent = "Table " + seat;
     $("#list").innerHTML = 'Order <b id="count">0</b>';
     $("#visit").hidden = false;
-    $("#visit").textContent =
-      "Table " + seat + " · " + (data.preview ? "Trial service" : "Dine in");
-    if (!data.open) $("#visit").textContent += " · Orders paused";
+    $("#visit").textContent = visitText(data);
     statusBar();
     poll();
     setInterval(poll, 2500);
@@ -444,7 +567,7 @@ function selection() {
  ${
    seat
      ? `<label class="memo">Note for the kitchen (optional)<textarea id="note" maxlength="180" rows="2" placeholder="Any requests?">${esc(notes)}</textarea></label><small>Pay at the restaurant. Tell staff directly about any allergies.</small>
- <button class="primary" id="submitOrder" ${blocked.length || !intakeOpen ? "disabled" : ""}>${intakeOpen ? "Place order · Table " + seat : "Orders paused · Please ask staff"}</button>`
+ <button class="primary" id="submitOrder" ${blocked.length || !intakeOpen ? "disabled" : ""}>${submitText()}</button>`
      : "<p>Scan your table code to order, or show this list to staff.</p>"
  }
  <button id="clear">Clear selection</button>`
@@ -629,6 +752,14 @@ fetch("/menu" + location.search)
           const fresh = await (await fetch("/menu" + location.search)).json();
           if (!fresh.rows || pending || sending || (dlg.open && $("#tickets")))
             return;
+          intakeOpen = fresh.open !== false;
+          data.version = fresh.version;
+          if (seat) $("#visit").textContent = visitText(fresh);
+          if (JSON.stringify(fresh.rows) === JSON.stringify(rows)) {
+            // Only ordering was paused or resumed: leave the guest where they are.
+            syncSubmit();
+            return;
+          }
           const lost = cart.filter(
             (c) =>
               !fresh.rows.some(
@@ -646,17 +777,6 @@ fetch("/menu" + location.search)
           cart = cart.filter((c) => !lost.includes(c));
           rows = fresh.rows;
           refs = fresh.references;
-          data.version = fresh.version;
-          intakeOpen = fresh.open !== false;
-          if (seat)
-            $("#visit").textContent =
-              "Table " +
-              seat +
-              (fresh.open
-                ? fresh.preview
-                  ? " · Trial service"
-                  : " · Dine in"
-                : " · Orders paused");
           const review = dlg.open;
           if (review) dlg.close();
           render();

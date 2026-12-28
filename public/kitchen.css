@@ -321,3 +321,11 @@ article { background: white; border-color: #dbe3d5; border-radius: 12px; box-sha
     width: 100%;
   }
 }
+
+/* Orders first: tickets sit directly under the filters */
+main { padding-top: 20px; }
+h1 { font-size: 32px; margin: 4px 0 12px; }
+#seats { padding: 10px 0; }
+#seats button { flex: 0 0 auto; }
+#board { padding-block: 18px 34px; }
+#soundPrompt { display: block; width: 100%; margin: 0 0 12px; background: #f1d7a3; border-color: #d0ad68; color: #3a3a21; }

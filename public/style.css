@@ -1323,3 +1323,38 @@ footer { margin-top: 30px; background: #123c30; color: #ecedda; border-radius: 2
  .manager-app #signin { padding: 24px; }
  .manager-app #items button { font-size: 14px; padding: 16px; }
 }
+
+
+/* Dish photos and options without a price */
+#panel .frame.small { width: 200px; aspect-ratio: auto; max-height: none; border-radius: 10px; }
+#panel .frame.small img { height: auto; }
+#panel .frame.small small { position: static; display: block; text-align: center; }
+.line.unpriced { color: #66736a; }
+
+/* Phone: search and filters share one row so more of the menu is visible */
+@media (max-width: 600px) {
+  .rail > button { display: none; }
+  nav { min-height: 0; padding: 4px 4%; }
+  nav button { min-height: 44px; padding: 0 14px; }
+  .tools { flex-wrap: nowrap; padding-block: 6px; gap: 8px; }
+  .search { flex: 1 1 0; padding: 0 10px; }
+  .filters { width: auto; flex: none; padding: 0; gap: 0; }
+  .filters button { flex: none; width: 44px; padding: 0; }
+  .filters .mark { width: 18px; height: 18px; }
+  .filters .txt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .filters [aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ink); }
+  #serviceStrip span { padding-block: 3px; }
+  .category-jump { display: none; }
+  .menu-overview { padding: 20px 0 16px; }
+  #book section { padding-block: 22px; }
+  #book section > h2 { margin-bottom: 10px; }
+  #book h3 { padding: 10px 0; }
+  .subgroup { padding-bottom: 4px; }
+  article { padding: 2px 8px; margin-bottom: 8px; }
+  .dish { padding: 7px 0; min-height: 60px; }
+  .dish:has(.thumb) { min-height: 84px; }
+  .shelfTitle #mode { white-space: nowrap; }
+  #book .shelfTitle span { font-size: 21px; }
+  .scanned header { min-height: 0; padding-block: 16px; gap: 0; }
+  .scanned .hero-copy, .scanned .hero-food { display: none; }
+}
