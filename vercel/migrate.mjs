@@ -1,7 +1,7 @@
 // Creates the restaurant tables once. Usage: node --env-file=FILE vercel/migrate.mjs
 import { readFileSync } from 'node:fs';
 import { createClient } from '@libsql/client/http';
-export const files = ['0000_restaurant.sql', '0002_calls.sql'];
+export const files = ['0000_restaurant.sql', '0002_calls.sql', '0005_staff_logins.sql'];
 export async function migrate(client) {
   await client.execute('CREATE TABLE IF NOT EXISTS applied_migrations (name TEXT PRIMARY KEY, at INTEGER NOT NULL)');
   const done = new Set((await client.execute('SELECT name FROM applied_migrations')).rows.map(r => r.name));

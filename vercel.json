@@ -12,6 +12,10 @@
       "maxDuration": 20
     }
   },
+  "redirects": [
+    { "source": "/orders", "destination": "/counter", "permanent": false },
+    { "source": "/kitchen", "destination": "/staff", "permanent": false }
+  ],
   "rewrites": [
     {
       "source": "/(.*)",

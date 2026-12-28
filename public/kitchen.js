@@ -19,16 +19,22 @@ let list = [],
   started = false,
   version = "",
   pending = false,
+  again = false,
+  moving = new Map(), // Taps already shown here that the server has not confirmed yet.
+  attended = new Set(),
   epoch = 0;
 const next = {
-  New: ["Preparing", "Start cooking"],
+  New: ["Preparing", "Accept order"],
   Preparing: ["Ready", "Mark ready"],
   Ready: ["Served", "Mark served"],
 };
-// The manager's order desk shares this board: orders are checked there and leave as a printed KOT.
-const desk = document.body.classList.contains("desk"),
+// The counter and the captain share this board. The counter accepts orders; the captain looks after tables.
+const captain = document.body.classList.contains("captain"),
+  // The counter waits for new orders, the captain for food that is ready.
+  due = captain ? "Ready" : "New",
   pageTitle = document.title;
-if (desk) next.New = ["Preparing", "Print KOT & send to kitchen"];
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const callKey = (c) => c.seat + c.kind + c.placed;
 const actions = $(".actions"),
   error = $("#error");
 async function api(path, data) {
@@ -69,14 +75,21 @@ $("#auth").onsubmit = async (e) => {
   e.preventDefault();
   if (wantSound) enableSound(); // Signing in is the tap browsers require for audio.
   try {
-    await api("/login", { password: $("#pass").value });
+    const { role } = await api("/login", { password: $("#pass").value });
     $("#pass").value = "";
     error.textContent = "";
-    await refresh();
+    if (!wrongScreen(role)) await refresh();
   } catch (e) {
     error.textContent = e.message;
   }
 };
+// Each login opens its own screen. The manager may use both.
+function wrongScreen(role) {
+  const home = { counter: "/counter", captain: "/captain" }[role];
+  if (!home || home === (captain ? "/captain" : "/counter")) return false;
+  location.replace(home);
+  return true;
+}
 $("#leave").onclick = async () => {
   await api("/logout", {});
   location.reload();
@@ -117,7 +130,7 @@ for (const type of ["click", "keydown"])
     if (wantSound && !ring) enableSound();
   });
 showSound();
-// Keep the kitchen screen on: guests cannot order while this page is asleep.
+// Keep the screen on: guests cannot order while the counter page is asleep.
 async function stayAwake() {
   if (!started || document.hidden || (awake && !awake.released)) return;
   try {
@@ -167,7 +180,7 @@ function render() {
         `<div class="call"><strong>Table ${String(c.seat).padStart(2, "0")}</strong><span>${c.kind === "Bill" ? "Wants the bill" : "Needs a waiter"}</span><time data-time="${c.placed}"></time><button class="go" data-attend="${i}">On my way</button></div>`,
     )
     .join("");
-  const attention = waiting + calls.length;
+  const attention = (captain ? active.filter((t) => t.state === "Ready").length : waiting) + calls.length;
   document.title = (attention ? "(" + attention + " new) " : "") + pageTitle;
   $("#tableTotal").textContent = new Set(active.map(t => t.seat)).size;
   const selected = list.filter((t) => !seat || t.seat === seat);
@@ -182,7 +195,7 @@ function render() {
   $("#filters").innerHTML = ["Active", "New", "Preparing", "Ready", "History"]
     .map(
       (f) =>
-        `<button data-view="${f}" aria-pressed="${filter === f}">${desk ? `<b>${by(f).length}</b> ${f}` : `${f} · ${by(f).length}`}</button>`,
+        `<button data-view="${f}" aria-pressed="${filter === f}"><b>${by(f).length}</b> ${f}</button>`,
     )
     .join("");
   $("#seats").innerHTML = Array.from({ length: Math.max(tableCount, ...active.map((t) => t.seat)) + 1 }, (_, i) => {
@@ -191,19 +204,23 @@ function render() {
   }).join("");
   const shown = by(filter);
   if (filter === "History") shown.reverse();
+  // What this screen must act on comes first, oldest at the top.
+  else shown.sort((a, b) => (b.state === due) - (a.state === due));
   $("#announce").textContent =
-    (!open ? "Ordering paused. " : "") +
+    (open ? "" : captain ? "Phone ordering is closed: the counter screen is closed or orders are paused. " : "Ordering paused. ") +
     (active.some((t) => t.state === "New" && !shown.includes(t))
       ? "New orders are hidden by this filter. Choose All tables and Active."
       : "");
-  $("#intake").textContent = open ? "Pause orders" : "Resume orders";
+  if (!captain) $("#intake").textContent = open ? "Pause orders" : "Resume orders";
+  const before = places();
   $("#board").innerHTML =
     shown
       .map((t) => {
-        const action = next[t.state];
-        return `<article class="${t.state}"><div class="head"><div><span class="state">${t.state}</span><strong>Table ${String(t.seat).padStart(2, "0")}</strong></div><div class="right">#${t.id}<br>${action ? '<time data-time="' + t.placed + '"></time>' : new Date(t.updated).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</div></div>
- <div class="body">${t.items.map((i) => `<div class="item"><b>${i.qty}×</b><div>${esc(i.name)}${i.option ? " · " + esc(i.option) : ""}<small>${esc(i.category)} ${esc(i.sub)}</small></div></div>`).join("")}${t.note ? "<p><strong>Guest note</strong><br>" + esc(t.note) + "</p>" : ""}${desk && action ? '<div class="total"><span>Total</span> <b>₹' + t.total + "</b></div>" : ""}</div>
- <div class="foot">${action ? `${t.state !== "Ready" ? '<button data-id="' + t.id + '" data-to="Declined">Decline</button>' : ""}<button class="go" data-id="${t.id}" data-to="${action[0]}">${action[1]}</button>` : "<small>" + t.state + " · ₹" + t.total + "</small>"}${desk && t.state === "New" ? "" : `<button class="kot" data-kot="${t.id}">${kot.label(t)}</button>`}</div></article>`;
+        const action = next[t.state],
+          mine = action && !(captain && t.state === "New");
+        return `<article class="${t.state}" data-ticket="${t.id}"><div class="head"><div><span class="state">${t.state}</span><strong>Table ${String(t.seat).padStart(2, "0")}</strong></div><div class="right">#${t.id}<br>${action ? '<time data-time="' + t.placed + '"></time>' : new Date(t.updated).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</div></div>
+ <div class="body">${t.items.map((i) => `<div class="item"><b>${i.qty}×</b><div>${esc(i.name)}${i.option ? " · " + esc(i.option) : ""}<small>${esc(i.category)} ${esc(i.sub)}</small></div></div>`).join("")}${t.note ? "<p><strong>Guest note</strong><br>" + esc(t.note) + "</p>" : ""}${action ? '<div class="total"><span>Total</span> <b>₹' + t.total + "</b></div>" : ""}</div>
+ <div class="foot">${mine ? `${t.state !== "Ready" && !captain ? '<button data-id="' + t.id + '" data-to="Declined">Decline</button>' : ""}<button class="go" data-id="${t.id}" data-to="${action[0]}">${action[1]}</button>` : "<small>" + (action ? "Waiting for the counter to accept" : t.state + " · ₹" + t.total) + "</small>"}${captain || t.state === "New" || !kot.on() ? "" : `<button class="kot" data-kot="${t.id}">${kot.label(t)}</button>`}</div></article>`;
       })
       .join("") ||
     '<div class="empty"><img width="120" height="88" src="/logo-dark.svg" alt="">' +
@@ -216,18 +233,44 @@ function render() {
             " orders.") +
       "</div>";
   tick();
+  glide(before);
+}
+// Orders slide to their new place, and new ones arrive with a glow. Only movement the graphics chip handles, so taps never wait.
+let drawnOnce = false;
+const places = () =>
+  new Map([...document.querySelectorAll("#board article")].map((a) => [a.dataset.ticket, a.getBoundingClientRect()]));
+function glide(before) {
+  const first = !drawnOnce;
+  drawnOnce = true;
+  if (calm.matches || document.hidden) return;
+  const now = places();
+  for (const a of document.querySelectorAll("#board article")) {
+    const from = before.get(a.dataset.ticket),
+      to = now.get(a.dataset.ticket);
+    if (to.top > innerHeight + 200) continue;
+    if (from) {
+      const x = from.left - to.left,
+        y = from.top - to.top;
+      if (x || y)
+        a.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(.2, .8, .2, 1)" });
+    } else
+      a.animate([{ opacity: 0, transform: "translateY(18px) scale(.97)" }, { opacity: 1, transform: "none" }], { duration: first ? 260 : 320, easing: "cubic-bezier(.2, 1.3, .4, 1)" });
+    if (!from && !first && a.classList.contains(due)) a.classList.add("fresh");
+  }
 }
 async function refresh() {
-  if (pending) return;
+  if (pending) return (again = true);
   pending = true;
+  again = false;
+  checked = Date.now();
   const old = epoch;
   try {
-    const result = await api("/queue");
-    if (old !== epoch) return;
+    const result = await api(captain ? "/queue?view=captain" : "/queue");
+    if (old !== epoch || wrongScreen(result.role)) return;
     const fresh =
       started &&
       result.tickets.some(
-        (t) => t.state === "New" && !list.some((p) => p.id === t.id),
+        (t) => t.state === due && !list.some((p) => p.id === t.id && p.state === due),
       ) ||
       (started &&
         result.calls.some(
@@ -239,13 +282,15 @@ async function refresh() {
         ));
     started = true;
     online = true;
+    $("#manage").hidden = result.role !== "manager";
     $("#auth").hidden = true;
     $("main").hidden = actions.hidden = false;
     $("#sync").textContent = "● Live";
     $("#sync").classList.remove("off");
     clock = result.now - Date.now();
-    list = result.tickets;
-    calls = result.calls;
+    // Keep showing what was just tapped while the server confirms it.
+    list = result.tickets.map((t) => (moving.has(t.id) ? { ...t, state: moving.get(t.id) } : t));
+    calls = result.calls.filter((c) => !attended.has(callKey(c)));
     tableCount = result.seats || tableCount;
     open = result.open;
     const key = JSON.stringify([open, list, calls, tableCount]);
@@ -256,49 +301,56 @@ async function refresh() {
     // Repeat every 20 seconds until someone picks the order or request up.
     if (
       fresh ||
-      ((calls.length || list.some((t) => t.state === "New")) &&
+      ((calls.length || list.some((t) => t.state === due)) &&
         Date.now() - lastChime > 20000)
     )
       chime();
     stayAwake();
-    // Printing can hold the page, so finish this check first.
-    setTimeout(() => kot.arrivals(list));
   } catch (e) {
     online = false;
     $("#sync").textContent = "Offline · reconnecting";
     $("#sync").classList.add("off");
     if (!started && $("#auth").hidden)
-      error.textContent = "Cannot reach kitchen. Retrying…";
+      error.textContent = "Cannot reach the restaurant. Retrying…";
   } finally {
     pending = false;
+    if (again && started) refresh();
   }
 }
 async function change(path, body, button) {
   if (!online) return;
   button.disabled = true;
   error.textContent = "";
+  // Show the result at once, then confirm it. If the server refuses, the next check puts everything back.
+  epoch++;
+  if (path === "/advance") {
+    moving.set(body.id, body.to);
+    list = list.map((t) =>
+      t.id === body.id ? { ...t, state: body.to, updated: Date.now() + clock } : t,
+    );
+    render();
+  } else if (path === "/attend") {
+    attended.add(callKey(body));
+    calls = calls.filter((c) => c !== body);
+    render();
+  }
   try {
     await api(path, body);
-    if (path === "/advance") {
-      // Move the ticket at once, and ignore any check that started before this.
-      epoch++;
-      list = list.map((t) =>
-        t.id === body.id
-          ? { ...t, state: body.to, updated: Date.now() + clock }
-          : t,
-      );
-      render();
-    }
     return true;
   } catch (e) {
-    error.textContent = e.message;
+    error.textContent = e.name === "AbortError" ? "No answer from the server. Checking…" : e.message;
+    version = "";
   } finally {
     button.disabled = false;
-    await refresh();
+    if (path === "/advance") moving.delete(body.id);
+    if (path === "/attend") attended.delete(callKey(body));
+    epoch++;
+    refresh();
   }
 }
-$("#intake").onclick = (e) =>
-  change("/intake", { open: !open }, e.currentTarget);
+if (!captain)
+  $("#intake").onclick = (e) =>
+    change("/intake", { open: !open }, e.currentTarget);
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
@@ -327,11 +379,23 @@ document.addEventListener("click", async (e) => {
       return;
     const sent = await change("/advance", { id: t.id, from: t.state, to }, b);
     // Print only once the order is ours, so two screens never print the same new order.
-    if (sent && desk && to === "Preparing") kot.issue(t);
+    if (sent && !captain && to === "Preparing" && kot.on()) kot.issue(t);
   }
 });
 document.addEventListener("DOMContentLoaded", refresh);
-setInterval(() => {
-  if (started || $("#auth").hidden) refresh();
-}, 4000);
+// Changes arrive at once. The timer covers a lost connection and tells guests that staff are here.
+const link = live("staff", () => started && refresh(), true);
+let checked = 0;
+function beat() {
+  if (!started && !$("#auth").hidden) return;
+  if (Date.now() - checked > (link.up && online ? 14000 : 2500)) refresh();
+}
+// Browsers slow a page's own timers when another program covers it. A worker's timer keeps going, so ordering stays open.
+try {
+  const timer = new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 3000)"])));
+  timer.onmessage = beat;
+  timer.onerror = () => setInterval(beat, 3000);
+} catch {
+  setInterval(beat, 3000);
+}
 setInterval(tick, 10000);

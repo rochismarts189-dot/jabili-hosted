@@ -450,3 +450,34 @@ h1 { font-size: 32px; margin: 4px 0 12px; }
   .desk .service-summary span { display: block; min-height: 34px; font-size: 12px; line-height: 1.35; }
   .desk .service-summary b { margin-top: 4px; font-size: 26px; }
 }
+
+/* Counter and captain */
+@media screen {
+  .captain .foot small { font-size: 15px; color: #6b5a33; }
+  .captain .call { border-left-width: 8px; }
+  .captain .call strong { font-size: 26px; }
+}
+@media screen and (max-width: 700px) {
+  /* Two or three header buttons instead of four: share the row. */
+  .captain > header, .counter > header { grid-template-columns: repeat(12, 1fr); }
+  .captain .brand, .counter .brand { grid-column: 1 / 9; }
+  .captain #sync, .counter #sync { grid-column: 9 / -1; }
+  .counter .actions > :is(a, button) { grid-column: span 4; }
+  .counter .actions:has(#manage:not([hidden])) > :is(a, button) { grid-column: span 3; }
+  .captain .actions > :is(a, button) { grid-column: span 6; }
+  .captain .actions:has(#manage:not([hidden])) > :is(a, button) { grid-column: span 4; }
+  .captain .call .go { min-height: 52px; }
+  .counter .actions:has(#manage:not([hidden])) > :is(a, button) { padding: 0 3px; font-size: 12px; }
+}
+
+/* Quick, light movement: only opacity and transform, so it costs no waiting. */
+button, a, summary { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+@media (prefers-reduced-motion: no-preference) {
+  .desk button { transition: transform .1s ease; }
+  .desk button:active:not(:disabled) { transform: scale(.965); }
+  .desk .fresh { position: relative; }
+  .desk .fresh::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 3px #d9a441, inset 0 0 34px #f3d69b; opacity: 0; animation: arrive 1.1s ease-out 3; }
+  .desk .call { animation: callIn .3s cubic-bezier(.2, 1.3, .4, 1); }
+}
+@keyframes arrive { 30% { opacity: 1; } }
+@keyframes callIn { from { opacity: 0; transform: translateX(-16px); } }

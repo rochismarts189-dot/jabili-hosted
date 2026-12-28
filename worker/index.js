@@ -2,7 +2,9 @@ import { handleAPI } from './backend.js';
 import assets from './assets.js';
 import { handleDataBridge } from './data-bridge.js';
 
-const aliases = { '/': '/index.html', '/admin': '/admin.html', '/kitchen': '/kitchen.html', '/orders': '/orders.html', '/tables': '/tables.html', '/staff': '/staff.html' };
+const aliases = { '/': '/index.html', '/admin': '/admin.html', '/counter': '/counter.html', '/captain': '/captain.html', '/tables': '/tables.html', '/staff': '/staff.html' };
+// Old addresses. The kitchen screen is switched off for now.
+const moved = { '/orders': '/counter', '/kitchen': '/staff' };
 export default {
   async fetch(request, env) {
     try {
@@ -12,6 +14,7 @@ export default {
       if (api) return secure(api);
       if (!['GET', 'HEAD'].includes(request.method)) return secure(Response.json({error:'Method not allowed'}, {status:405}));
       const url = new URL(request.url);
+      if (moved[url.pathname]) return secure(new Response(null, {status:302, headers:{Location:moved[url.pathname]}}));
       let asset = assets[aliases[url.pathname] || url.pathname];
       if (asset?.alias) asset = assets[asset.alias];
       if (!asset) return secure(new Response('Not found', {status:404}));

@@ -1,4 +1,5 @@
 /* Customer menu only: looks and movement. Staff pages do not load this file. */
+button, a, label, select { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 :root { --paper: #faf8f1; --goldline: linear-gradient(90deg, #b98a3f, #f3d69b 50%, #b98a3f); --glide: cubic-bezier(.2, .75, .25, 1); }
 
 /* Opening */
@@ -20,11 +21,18 @@ header .logo h1, .hero-copy h2 em { background: linear-gradient(100deg, #e4bd7c 
 :root { background: #0d2f26; --cream: #fbf3e1; --champagne: #f3d69b; --ivory: linear-gradient(150deg, #fffaf0, #f9eed7); }
 body::before { content: ""; position: fixed; inset: 0; z-index: -2; background: radial-gradient(90% 60% at 12% 18%, #2b705a99, transparent 70%), radial-gradient(80% 55% at 95% 78%, #6b233a80, transparent 72%), linear-gradient(170deg, #14463a, #0b2a22 75%); }
 body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .075; background: url("/pattern.svg") center / 120px; }
-.sticky { background: #0f352bf2; border-bottom: 1px solid #f3d69b33; box-shadow: 0 10px 30px #04150f66; }
+.sticky { backdrop-filter: none; background: #0f352b; border-bottom: 1px solid #f3d69b33; box-shadow: 0 10px 30px #04150f66; }
 .wine { background: transparent; border-color: #f3d69b26; }
 .rail, .rail > button { color: var(--cream); }
 nav button { border-radius: 22px; color: #e6eadf; }
-nav button[aria-current], nav button[aria-current]:hover { color: #14382d; background: linear-gradient(120deg, #e2b768, #f8dfae 55%, #e2b768); box-shadow: 0 4px 16px #f3d69b40; }
+nav { position: relative; }
+nav button { position: relative; z-index: 1; }
+nav button[aria-current], nav button[aria-current]:hover { color: #14382d; background: none; }
+nav .pill { position: absolute; z-index: 0; left: 0; top: 0; border-radius: 22px; background: linear-gradient(120deg, #e2b768, #f8dfae 55%, #e2b768); box-shadow: 0 4px 16px #f3d69b40; }
+.steam { position: absolute; left: 30%; top: 8%; width: 40%; height: 55%; pointer-events: none; }
+.steam i { position: absolute; bottom: 0; left: 12%; width: 26%; height: 70%; border-radius: 50%; opacity: 0; background: radial-gradient(closest-side, #ffffff8c, #ffffff00); }
+.steam i:nth-child(2) { left: 40%; }
+.steam i:nth-child(3) { left: 64%; }
 nav button:hover { background: #ffffff1a; }
 .tools { background: transparent; color: var(--cream); }
 .search { background: #ffffff14; border-color: #f3d69b4d; }
@@ -61,7 +69,8 @@ article:hover { border-color: #e2b768; }
 footer { background: linear-gradient(#0a271f, #071d17); border-top: 1px solid #f3d69b40; }
 dialog { background: #fbf3e1 url("/pattern-ivory.svg") center top / 120px; }
 #handle { background: #fbf3e1; }
-dialog::backdrop { background: #06170fcc; backdrop-filter: blur(5px); }
+dialog::backdrop { background: #06170fd9; }
+.growing { position: fixed; inset: auto; margin: 0; padding: 0; border: 0; border-radius: 12px; object-fit: cover; transform-origin: 0 0; pointer-events: none; background: none; }
 .flying { position: fixed; z-index: 70; border-radius: 50%; object-fit: cover; pointer-events: none; border: 2px solid #f3d69b; background: #f3d69b; box-shadow: 0 10px 26px #04150f8c; }
 @media (max-width: 850px) { dialog { border-radius: 24px 24px 0 0; } }
 
@@ -107,48 +116,55 @@ dialog::backdrop { background: #06170fcc; backdrop-filter: blur(5px); }
 .skeleton i:first-child { height: 210px; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .opening #opening { display: flex; position: fixed; inset: 0; z-index: 80; flex-direction: column; align-items: center; justify-content: center; gap: 16px; pointer-events: none; color: #f3d69b; background: radial-gradient(circle at 50% 42%, #22604e, #123c30 55%, #0a251e); animation: curtain .55s 1.55s cubic-bezier(.7, 0, .25, 1) forwards; }
-  /* The logo builds itself: fork and spoon sweep in, the plate is set, the cover lands, then the name and family appear. */
-  .opening #opening .base { animation: sweep .6s cubic-bezier(.5, 0, .2, 1) both; }
-  .opening #opening .spoon { animation: sweep .55s .15s cubic-bezier(.5, 0, .2, 1) both; }
-  .opening #opening .ring { transform-origin: 50% 55%; animation: settle .5s .35s var(--glide) both; }
-  .opening #opening .dome { transform-origin: 50% 40%; animation: cover .6s .4s cubic-bezier(.3, 1.45, .5, 1) both; }
-  .opening #opening .name { transform-origin: 38% 55%; animation: appear .45s .7s cubic-bezier(.2, 1.4, .4, 1) both; }
-  .opening #opening .words { animation: fade .4s .9s ease-out both; }
-  .opening #opening i { animation: draw .45s .9s var(--glide) both; }
-  .opening #opening span { animation: lift .4s 1s var(--glide) both; }
+  .opening #opening { display: flex; position: fixed; inset: 0; z-index: 80; flex-direction: column; align-items: center; justify-content: center; gap: 16px; pointer-events: none; color: #f3d69b; background: radial-gradient(circle at 50% 42%, #22604e, #123c30 55%, #0a251e); }
+  .opened #opening { animation: curtain .25s cubic-bezier(.6, 0, .8, .4) forwards; }
+  /* The logo builds itself while the menu loads: fork and spoon sweep in, the cover lands, the name and family appear. */
+  .opening #opening .base { animation: sweep .34s cubic-bezier(.4, 0, .2, 1) both; }
+  .opening #opening .spoon { animation: sweep .32s .06s cubic-bezier(.4, 0, .2, 1) both; }
+  .opening #opening .ring { transform-origin: 50% 55%; animation: settle .3s .14s var(--glide) both; }
+  .opening #opening .dome { transform-origin: 50% 40%; animation: cover .36s .14s cubic-bezier(.3, 1.45, .5, 1) both; }
+  .opening #opening .name { transform-origin: 38% 55%; animation: appear .28s .28s cubic-bezier(.2, 1.4, .4, 1) both; }
+  .opening #opening .words { animation: fade .22s .36s ease-out both; }
+  .opening #opening i { animation: draw .28s .34s var(--glide) both; }
+  .opening #opening span { animation: lift .26s .38s var(--glide) both; }
 
   header::before { animation: twinkle 4.5s ease-in-out infinite alternate; }
-  header .logo h1, .hero-copy h2 em { animation: shimmer 6s ease-in-out infinite; }
-  .hero-copy > * { animation: lift .8s var(--glide) backwards; }
-  .hero-copy > :nth-child(2) { animation-delay: .1s; }
-  .hero-copy > :nth-child(3) { animation-delay: .2s; }
-  .hero-copy > :nth-child(4) { animation-delay: .3s; }
+  header .logo h1, .hero-copy h2 em { animation: shimmer 2.4s .5s ease-in-out backwards; }
+  /* Text is readable from the first moment: only its position moves. */
+  .hero-copy > * { animation: ease-up .4s var(--glide) backwards; }
+  .hero-copy > :nth-child(2) { animation-delay: .04s; }
+  .hero-copy > :nth-child(3) { animation-delay: .08s; }
+  .hero-copy > :nth-child(4) { animation-delay: .12s; }
   .hero-food img { animation: drift 16s ease-in-out infinite alternate; }
 
-  .glide { transition: opacity .6s var(--glide) var(--d, 0ms), translate .7s var(--glide) var(--d, 0ms), scale .7s var(--glide) var(--d, 0ms), transform .25s ease, box-shadow .25s ease, border-color .25s ease; }
-  .glide.wait { opacity: 0; translate: 0 26px; }
-  .plate.glide.wait { translate: 34px 0; scale: .95; }
-  #book section > h2::after { transition: transform .9s .25s var(--glide); }
-  #book section > h2.wait::after { transform: scaleX(0); }
+  .rise { animation: rise-in .36s var(--d, 0ms) var(--glide) backwards; }
+  .plate.rise { animation-name: slide-in; }
+  #book section > h2.rise::after { animation: draw .6s .12s var(--glide) backwards; }
+  article, .plate { transition: transform .16s ease, box-shadow .2s ease, border-color .2s ease; }
 
   nav button { transition: background-color .3s, color .3s, box-shadow .3s; }
   .plate .frame img, .dish img.thumb { transition: transform .6s var(--glide); }
   .plate:active, article:has(.dish:active) { transform: scale(.975); }
   .plus span { transition: transform .25s cubic-bezier(.2, 1.8, .4, 1); }
-  .stepper.on { animation: pillIn .32s cubic-bezier(.2, 1.5, .4, 1); }
+  .stepper.on { animation: pillIn .22s cubic-bezier(.2, 1.5, .4, 1); }
   #jump { transition: opacity .25s, width .3s var(--glide), margin .3s var(--glide), visibility .25s; }
   .chips button, .again { transition: background-color .2s, color .2s, transform .2s; }
   .chips button:active, .again:active, #jump:active { transform: scale(.95); }
   #tracker::before { transition: transform 1.1s var(--glide); }
   .skeleton i { animation: breathe 1.1s ease-in-out infinite alternate; }
-  body::before { animation: glow 14s ease-in-out infinite alternate; }
   .plus:active span { transform: scale(.8) rotate(90deg); }
   .primary, .hero-link { transition: transform .2s ease, box-shadow .2s ease, background-color .2s ease; }
   .primary:active, .hero-link:active { transform: scale(.97); }
-  #dock:not([hidden]) { overflow: hidden; animation: dockIn .55s cubic-bezier(.2, 1.4, .4, 1); }
+  #dock:not([hidden]) { overflow: hidden; animation: dockIn .32s cubic-bezier(.2, 1.4, .4, 1); }
   #dock::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(105deg, transparent 40%, #fff3d340 50%, transparent 60%) no-repeat; transform: translateX(-100%); animation: sheen 5s 1.2s ease-in-out infinite; }
-  dialog[open]::backdrop { animation: fade .3s ease-out; }
+  dialog[open]::backdrop { animation: fade .16s ease-out; }
+  /* The sheet leaves as smoothly as it arrives. It stops catching taps at once, so the menu is usable straight away. */
+  dialog { transition: transform .18s ease-in, opacity .18s ease-in, display .18s allow-discrete, overlay .18s allow-discrete; }
+  dialog:not([open]) { pointer-events: none; opacity: 0; transform: translateY(46px); }
+  .steam i { animation: waft 5s ease-in-out infinite; }
+  .steam i:nth-child(2) { animation-delay: 1.6s; }
+  .steam i:nth-child(3) { animation-delay: 3.1s; }
+  nav .pill { transition: translate .3s cubic-bezier(.2, 1.1, .3, 1); }
   @media (hover: hover) {
     article:hover { transform: translateY(-3px); box-shadow: 0 14px 32px #20422a1f; border-color: #e2c78f; }
     .plate:hover { transform: translateY(-5px); }
@@ -162,16 +178,19 @@ dialog::backdrop { background: #06170fcc; backdrop-filter: blur(5px); }
 }
 @keyframes pillIn { from { transform: scaleX(.55); opacity: .4; } }
 @keyframes breathe { from { opacity: .45; } }
-@keyframes glow { from { opacity: .82; } }
 @keyframes curtain { to { transform: translateY(-100%); visibility: hidden; } }
 @keyframes sweep { from { clip-path: inset(-5% 105% -5% -5%); } to { clip-path: inset(-5%); } }
 @keyframes settle { from { opacity: 0; transform: rotate(-24deg) scale(.86); } }
 @keyframes cover { from { opacity: 0; transform: translateY(-34%) rotate(-9deg); } }
 @keyframes appear { from { opacity: 0; transform: scale(.6); } }
 @keyframes draw { from { transform: scaleX(0); } to { transform: none; } }
+@keyframes waft { 0% { opacity: 0; transform: translateY(26px) scaleX(.7); } 35% { opacity: .55; } 100% { opacity: 0; transform: translate(14px, -80px) scaleX(1.5); } }
+@keyframes ease-up { from { transform: translateY(16px); } }
+@keyframes rise-in { from { opacity: .45; transform: translateY(20px); } }
+@keyframes slide-in { from { opacity: .45; transform: translateX(30px) scale(.96); } }
 @keyframes lift { from { opacity: 0; transform: translateY(20px); } }
 @keyframes twinkle { from { opacity: .25; } to { opacity: .75; } }
-@keyframes shimmer { 0%, 35% { background-position: 100% 0; } 75%, 100% { background-position: 0 0; } }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @keyframes drift { from { transform: scale(1.02); } to { transform: scale(1.13) translate(-1.5%, -1.5%); } }
 @keyframes dockIn { from { opacity: 0; translate: 0 70px; } }
 @keyframes sheen { 0%, 60% { transform: translateX(-100%); } 90%, 100% { transform: translateX(100%); } }

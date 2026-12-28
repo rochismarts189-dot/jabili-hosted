@@ -12,7 +12,7 @@ const hash = async (s) => hex(await crypto.subtle.digest('SHA-256', encoder.enco
 const random = (n = 32) => hex(crypto.getRandomValues(new Uint8Array(n)));
 const today = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
 const transitions = { New: ['Preparing', 'Declined'], Preparing: ['Ready', 'Declined'], Ready: ['Served'], Served: [], Declined: [] };
-const routes = new Set(['/healthz','/session','/login','/logout','/menu','/changes','/order','/track','/call','/calls','/attend','/queue','/intake','/advance','/today','/seats','/links','/draft','/save','/publish','/upload','/ocr','/qr.svg','/qr.png','/tables.zip']);
+const routes = new Set(['/healthz','/session','/login','/logins','/logout','/menu','/changes','/order','/track','/call','/calls','/attend','/queue','/intake','/advance','/today','/seats','/links','/draft','/save','/publish','/upload','/ocr','/qr.svg','/qr.png','/tables.zip']);
 const initialized = new WeakMap();
 // These read everything they need in one database trip, and only fill an empty database when they find one.
 const quick = new Set(['/menu','/changes','/order','/track','/call','/calls','/queue','/advance']);
@@ -77,7 +77,7 @@ export async function handleAPI(request, env) {
       while (true) { const {done,value} = await reader.read(); if (done) break; size += value.byteLength; if (size > limit) { await reader.cancel(); fail('File too large', 413); } chunks.push(value); }
       const bytes = new Uint8Array(size); let offset = 0; for (const chunk of chunks) { bytes.set(chunk,offset); offset += chunk.byteLength; } return bytes;
     };
-    const json = async () => { try { const value=JSON.parse(new TextDecoder().decode(await body(['/order','/track','/login','/call','/calls','/advance'].includes(path) ? 48000 : 10000000))); if(!value||typeof value!=='object'||Array.isArray(value)) fail('Invalid request data'); return value; } catch(e) { if(e.status) throw e; fail('Invalid request data'); } };
+    const json = async () => { try { const value=JSON.parse(new TextDecoder().decode(await body(['/order','/track','/login','/logins','/call','/calls','/advance'].includes(path) ? 48000 : 10000000))); if(!value||typeof value!=='object'||Array.isArray(value)) fail('Invalid request data'); return value; } catch(e) { if(e.status) throw e; fail('Invalid request data'); } };
 
     if (!post && path === '/healthz') {
       // Verify migration-owned tables rather than reporting a database-only ping.
@@ -92,19 +92,27 @@ export async function handleAPI(request, env) {
     const session = token && !board ? await first('SELECT role FROM sessions WHERE token=? AND expires>?', ...pass) : null;
     const role = session?.role || null, staff = !!role, manager = role === 'manager';
     if (!post && path === '/session') return send({ role });
+    // The manager's password is a host secret. The manager sets the counter and captain passwords, kept here only as keyed hashes.
+    const minimum = env.DEMO_MODE === 'true' ? 8 : 16;
+    const seal = async (kind, salt, password) => {
+      if (!env.TABLES_SECRET || env.TABLES_SECRET.length < 24) fail('Staff access has not been configured.', 503);
+      const key = await crypto.subtle.importKey('raw', encoder.encode(env.TABLES_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+      return hex(await crypto.subtle.sign('HMAC', key, encoder.encode(`login/${kind}/${salt}/${password}`)));
+    };
+    const matching = async (password, logins) => { for (const l of logins) if (await seal(l.role, l.salt, password) === l.secret) return l.role; return null; };
     if (post && path === '/login') {
-      const minimum = env.DEMO_MODE === 'true' ? 8 : 16;
-      if (!env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.length < minimum || !env.KITCHEN_PASSWORD || env.KITCHEN_PASSWORD.length < minimum || env.ADMIN_PASSWORD === env.KITCHEN_PASSWORD) return send({ error: 'Staff access has not been configured.' }, 503);
+      if (!env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.length < minimum) return send({ error: 'Staff access has not been configured.' }, 503);
       const source = await hash(request.headers.get('CF-Connecting-IP') || request.headers.get('X-Real-IP') || 'unknown');
       const now = Date.now(), attempt = await first('SELECT count,started FROM login_attempts WHERE source=?', source);
       if (attempt && attempt.started > now - 60000 && attempt.count >= 8) return send({ error: 'Try again in one minute' }, 429);
-      const supplied = await hash(String((await json()).password || ''));
-      const managerMatch = supplied === await hash(env.ADMIN_PASSWORD), chefMatch = supplied === await hash(env.KITCHEN_PASSWORD);
-      if (!managerMatch && !chefMatch) {
+      const password = String((await json()).password || '');
+      // The manager can always sign in, even before the staff logins have been set up.
+      const signedRole = await hash(password) === await hash(env.ADMIN_PASSWORD) ? 'manager' : await matching(password, await all('SELECT role,salt,secret FROM staff_logins').catch(() => []));
+      if (!signedRole) {
         await run('INSERT INTO login_attempts(source,count,started) VALUES(?,1,?) ON CONFLICT(source) DO UPDATE SET count=CASE WHEN started>? THEN count+1 ELSE 1 END,started=CASE WHEN started>? THEN started ELSE excluded.started END', source, now, now-60000, now-60000);
         return send({ error: 'Incorrect password' }, 401);
       }
-      const id = random(), signedRole = managerMatch ? 'manager' : 'chef';
+      const id = random();
       await db.batch([db.prepare('DELETE FROM login_attempts WHERE source=? OR started<?').bind(source,now-60000),db.prepare('DELETE FROM sessions WHERE expires<?').bind(now),db.prepare('INSERT INTO sessions(token,role,expires) VALUES(?,?,?)').bind(await hash(id), signedRole, now+28800000)]);
       return send({ ok: true, role: signedRole },200,{ 'Set-Cookie': `jabili=${id}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=28800` });
     }
@@ -206,31 +214,54 @@ export async function handleAPI(request, env) {
       return object ? new Response(object.body,{headers:{'Content-Type':'image/webp','Cache-Control':'public,max-age=3600','X-Content-Type-Options':'nosniff'}}) : send({error:'Image not found'},404);
     }
     // The staff board checks the sign-in and does its work in the same trip. Nothing changes unless the sign-in is valid.
-    const signedIn = 'EXISTS(SELECT 1 FROM sessions WHERE token=? AND expires>?)', who = sql('SELECT role FROM sessions WHERE token=? AND expires>?', ...pass);
+    const signedIn = 'EXISTS(SELECT 1 FROM sessions WHERE token=? AND expires>?', cashier = " AND role IN ('manager','counter'))", who = sql('SELECT role FROM sessions WHERE token=? AND expires>?', ...pass);
     if(!post && path==='/queue' && token) {
-      const now=Date.now(), seen=sql('UPDATE service SET last_kitchen=? WHERE id=1 AND last_kitchen<? AND '+signedIn,now,now-10000,...pass);
+      // Guests can order only while someone who can accept orders is watching, so the captain's screen does not count.
+      const now=Date.now(), watching=url.searchParams.get('view')!=='captain';
+      const seen=sql('UPDATE service SET last_kitchen=? WHERE id=1 AND last_kitchen<? AND ?=1 AND '+signedIn+cashier,now,now-10000,Number(watching),...pass);
       const live=sql("SELECT * FROM tickets WHERE state IN ('New','Preparing','Ready') OR updated>? ORDER BY placed,id",now-12*3600000);
       const read=()=>together(who,seen,live,sql('SELECT * FROM service WHERE id=1'));
       // Orders must keep flowing even if the calls table has not been created yet.
       let [[[valid],,tickets,[service]],calls]=await Promise.all([read(),all('SELECT seat,kind,placed FROM calls WHERE done IS NULL ORDER BY placed').catch(()=>[])]);
       if(!valid) return send({error:'Sign in to continue'},401);
       if(!service) { await prepare(); [,,tickets,[service]]=await read(); }
-      return send({open:isOpen(service),seats:service.seats ?? 10,tickets:tickets.map(cleanTicket),calls,now});
+      return send({role:valid.role,open:isOpen(service),seats:service.seats ?? 10,tickets:tickets.map(cleanTicket),calls,now});
     }
     if(post && path==='/advance' && token) {
       const b=await json(); if(!Number.isSafeInteger(b.id)||!Object.hasOwn(transitions,b.from)||!transitions[b.from].includes(b.to)) fail('Invalid action');
-      const [valid,changed]=await db.batch([who,sql('UPDATE tickets SET state=?,updated=? WHERE id=? AND state=? AND '+signedIn,b.to,Date.now(),b.id,b.from,...pass)]);
+      // The captain can mark food ready and served. Accepting and declining belong to the counter and the manager.
+      const serving=['Ready','Served'].includes(b.to);
+      const [valid,changed]=await db.batch([who,sql('UPDATE tickets SET state=?,updated=? WHERE id=? AND state=? AND '+signedIn+(serving?')':cashier),b.to,Date.now(),b.id,b.from,...pass)]);
       if(!valid.results.length) return send({error:'Sign in to continue'},401);
+      if(!serving&&valid.results[0].role==='captain') return send({error:'Ask the counter to accept or decline orders.'},403);
       return changed.meta.changes ? send({ok:true}) : send({error:'This ticket has already changed.'},409);
     }
     if(!staff) return send({error:'Sign in to continue'},401);
-    if(post && path==='/intake') { const b=await json(); if(typeof b.open!=='boolean') fail('Invalid action'); await run('UPDATE service SET open=? WHERE id=1',Number(b.open)); return send({open:isOpen(await getService())}); }
+    if(post && path==='/intake') { if(role==='captain') return send({error:'Ask the counter to pause orders.'},403); const b=await json(); if(typeof b.open!=='boolean') fail('Invalid action'); await run('UPDATE service SET open=? WHERE id=1',Number(b.open)); return send({open:isOpen(await getService())}); }
     if(post && path==='/attend') {
       const b=await json(); if(!Number.isInteger(b.seat)||!['Waiter','Bill'].includes(b.kind)||!Number.isSafeInteger(b.placed)) fail('Invalid action');
       const changed=await run('UPDATE calls SET done=? WHERE seat=? AND kind=? AND placed=? AND done IS NULL',Date.now(),b.seat,b.kind,b.placed);
       return changed.meta.changes ? send({ok:true}) : send({error:'Someone has already attended this table.'},409);
     }
     if(!manager) return send({error:'Manager access required'},403);
+    if(path==='/logins') {
+      if(post) {
+        const b=await json(); if(!['counter','captain'].includes(b.role)) fail('Choose counter or captain');
+        const drop=sql('DELETE FROM sessions WHERE role=?',b.role);
+        if(b.action==='set') {
+          const password=String(b.password||''), other=await all('SELECT role,salt,secret FROM staff_logins WHERE role<>?',b.role);
+          if(password.length<minimum||password.length>200) fail(`Use at least ${minimum} characters`);
+          if(password===env.ADMIN_PASSWORD||await matching(password,other)) fail('Use a different password for each login');
+          const salt=random(16);
+          // A new password also signs out every device that used the old one.
+          await db.batch([sql('INSERT INTO staff_logins(role,salt,secret,changed) VALUES(?,?,?,?) ON CONFLICT(role) DO UPDATE SET salt=excluded.salt,secret=excluded.secret,changed=excluded.changed',b.role,salt,await seal(b.role,salt,password),Date.now()),drop]);
+        } else if(b.action==='off') await db.batch([sql('DELETE FROM staff_logins WHERE role=?',b.role),drop]);
+        else if(b.action==='signout') await drop.run();
+        else fail('Invalid action');
+      }
+      const [set,devices]=await together(sql('SELECT role,changed FROM staff_logins'),sql('SELECT role,COUNT(*) AS n FROM sessions WHERE expires>? GROUP BY role',Date.now()));
+      return send({minimum,logins:['counter','captain'].map(kind=>({role:kind,changed:set.find(l=>l.role===kind)?.changed||null,devices:devices.find(d=>d.role===kind)?.n||0}))});
+    }
     if(path==='/today') {
       const menu=await getMenu(),list=JSON.parse(menu.live||'[]').map(({id,name,category,sub,available})=>({id,name,category,sub,available}));
       if(post) { const b=await json(); if(b.day!==today()||typeof b.hide!=='boolean'||!list.some(d=>d.id===b.id&&d.name===b.name)) return send({error:'The menu or day changed. Reopen daily availability.'},409);

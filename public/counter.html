@@ -4,19 +4,22 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
-    <title>Jabili · Kitchen</title>
+    <title>Jabili · Counter</title>
+    <link rel="preload" href="/queue" as="fetch" crossorigin />
     <link rel="stylesheet" href="/kitchen.css" />
     <link rel="icon" href="/icon.svg" />
+    <script defer src="/live.js"></script>
     <script defer src="/kitchen.js"></script>
     <script defer src="/kot.js"></script>
   </head>
-  <body>
+  <body class="desk counter">
     <header>
       <div class="brand">
-        <img width="68" height="50" src="/logo.svg" alt="" />JABILI <span>Kitchen</span>
+        <img width="68" height="50" src="/logo.svg" alt="" />JABILI <span>Counter</span>
       </div>
       <div class="actions" hidden>
         <span id="sync" role="status"></span
+        ><a id="manage" href="/admin" hidden>Manager<span class="long"> workspace</span></a
         ><button id="sound">Sound off</button
         ><button id="intake">Pause orders</button
         ><button id="leave">Sign out</button>
@@ -24,41 +27,41 @@
     </header>
     <form id="auth" hidden>
       <img src="/logo-dark.svg" width="150" height="110" alt="" />
-      <h1>Kitchen sign in</h1>
-      <p class="auth-copy">Your focus: receive tickets, prepare dishes and keep every table updated.</p>
+      <h1>Counter sign in</h1>
+      <p class="auth-copy">See every table’s order, accept it and follow it until it is served.</p>
       <label
-        >Kitchen or manager password<input
+        >Counter password<input
           required
           id="pass"
           type="password"
           autocomplete="current-password" /></label
-      ><button class="go">Open kitchen</button>
+      ><button class="go">Open counter</button>
     </form>
     <div role="alert" id="error"></div>
     <main hidden>
       <div class="top">
         <div>
-          <div class="kicker">Kitchen & service &nbsp; / &nbsp; Srikakulam</div>
-          <h1>Service board</h1>
+          <div class="kicker">Counter &nbsp; / &nbsp; Srikakulam</div>
+          <h1>Counter</h1>
         </div>
         <div id="filters"></div>
       </div>
       <button id="soundPrompt" hidden>Order sound is off · Tap to turn it on</button>
       <details id="kotSetup">
-        <summary>KOT printing · <span id="kotState">Manual</span></summary>
+        <summary>KOT printing · <span id="kotState"></span></summary>
         <div class="kot-options">
-          <label><input type="checkbox" id="kotAuto" /> Print new orders automatically on this device</label>
+          <label><input type="checkbox" id="kotOn" /> Print a KOT when I accept an order</label>
           <label>Paper width <select id="kotPaper"><option value="80">80 mm (3 inch)</option><option value="58">58 mm (2 inch)</option></select></label>
           <button id="kotTest">Print a test KOT</button>
         </div>
-        <p id="kotNote" role="status">Turn on automatic printing only on the device connected to the kitchen printer.</p>
+        <p id="kotNote" role="status">Leave this off until the KOT printer is connected to this computer.</p>
       </details>
       <div id="calls" aria-label="Table requests" aria-live="polite"></div>
       <div id="seats" aria-label="Filter by table"></div>
       <div id="announce" aria-live="polite"></div>
       <div id="board"></div>
-      <div class="service-summary" aria-label="Service totals"><div><span>Awaiting kitchen</span><b id="newTotal">0</b></div><div><span>Cooking now</span><b id="preparingTotal">0</b></div><div><span>Ready to serve</span><b id="readyTotal">0</b></div><div><span>Active tables</span><b id="tableTotal">0</b></div></div>
-      <div class="service-workflow" aria-label="Order workflow"><div><b>New</b><span>Confirm the table & start cooking</span></div><div><b>Preparing</b><span>Finish cooking, then mark ready</span></div><div><b>Ready</b><span>Hand over to service staff</span></div><div><b>Served</b><span>Confirm delivery to the table</span></div></div>
+      <div class="service-summary" aria-label="Service totals"><div><span>To accept</span><b id="newTotal">0</b></div><div><span>Cooking now</span><b id="preparingTotal">0</b></div><div><span>Ready to serve</span><b id="readyTotal">0</b></div><div><span>Active tables</span><b id="tableTotal">0</b></div></div>
+      <div class="service-workflow" aria-label="Order workflow"><div><b>New</b><span>Accept it and tell the kitchen</span></div><div><b>Preparing</b><span>Being cooked. Mark ready when done</span></div><div><b>Ready</b><span>Captain takes it to the table</span></div><div><b>Served</b><span>Confirm delivery to the table</span></div></div>
     </main>
   </body>
 </html>

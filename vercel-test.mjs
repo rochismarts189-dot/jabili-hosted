@@ -17,7 +17,7 @@ const blob = {
 try {
   console.log = () => {}; await migrate(client); await migrate(client); console.log = log;
   const origin = 'https://jabili.test';
-  const handle = createHandler({ DB: database(client), BUCKET: bucket(blob), ADMIN_PASSWORD: 'manager-test-password', KITCHEN_PASSWORD: 'kitchen-test-password', TABLES_SECRET: 'test-only-table-secret-12345' });
+  const handle = createHandler({ DB: database(client), BUCKET: bucket(blob), ADMIN_PASSWORD: 'manager-test-password', TABLES_SECRET: 'test-only-table-secret-12345' });
   const call = async (url, data, cookie = '', extra = {}) => {
     const r = await handle(new Request(origin + url, data === undefined ? { headers: { Cookie: cookie, ...extra } } : { method: 'POST', headers: { Origin: origin, 'X-Menu': '1', Cookie: cookie, ...extra }, body: data instanceof Uint8Array ? data : JSON.stringify(data) }));
     return { r, status: r.status, data: r.headers.get('Content-Type')?.includes('json') ? await r.json() : new Uint8Array(await r.arrayBuffer()), cookie: r.headers.get('Set-Cookie')?.split(';')[0] };
@@ -26,8 +26,9 @@ try {
   assert.equal((await call('/nothing-here')).status, 404);
   assert.equal((await call('/login', { password: 'x' }, '', { Origin: 'https://evil.test' })).status, 403);
   const manager = (await call('/login', { password: 'manager-test-password' })).cookie;
-  const chef = (await call('/login', { password: 'kitchen-test-password' })).cookie;
-  assert.ok(manager && chef);
+  assert.equal((await call('/logins', { role: 'counter', action: 'set', password: 'counter-test-password' }, manager)).status, 200);
+  const counter = (await call('/login', { password: 'counter-test-password' })).cookie;
+  assert.ok(manager && counter);
   assert.equal((await call('/menu')).data.preview, true, 'New site starts unpublished');
   const draft = (await call('/draft', undefined, manager)).data;
   assert.equal(draft.rows.length, 160);
@@ -39,20 +40,20 @@ try {
   assert.equal((await call(image)).status, 404, 'Draft photos stay private');
   assert.equal((await call('/publish', { rows: draft.rows, rev: saved.data.rev, confirmed: true }, manager)).status, 200);
   assert.deepEqual((await call(image)).data, photo);
-  assert.equal((await call('/queue', undefined, chef)).status, 200);
+  assert.equal((await call('/queue', undefined, counter)).status, 200);
   const menu = (await call('/menu')).data; assert.equal(menu.open, true); assert.equal(menu.preview, false);
   const token = new URL(draft.links[3]).searchParams.get('t');
   const d = menu.rows.find(x => x.available && !x.variants.length && x.price);
   const order = { token, receipt: 'a'.repeat(48), note: 'No onions', items: [{ id: d.id, name: d.name, option: '', qty: 2, price: d.price }] };
   const placed = await call('/order', order); assert.equal(placed.status, 201);
   assert.equal((await call('/order', order)).status, 200, 'Retry keeps one order');
-  const ticket = (await call('/queue', undefined, chef)).data.tickets; assert.equal(ticket.length, 1);
-  assert.equal((await call('/advance', { id: ticket[0].id, from: 'New', to: 'Preparing' }, chef)).status, 200);
-  assert.equal((await call('/advance', { id: ticket[0].id, from: 'New', to: 'Preparing' }, chef)).status, 409);
+  const ticket = (await call('/queue', undefined, counter)).data.tickets; assert.equal(ticket.length, 1);
+  assert.equal((await call('/advance', { id: ticket[0].id, from: 'New', to: 'Preparing' }, counter)).status, 200);
+  assert.equal((await call('/advance', { id: ticket[0].id, from: 'New', to: 'Preparing' }, counter)).status, 409);
   assert.equal((await call('/track', { token, receipt: order.receipt })).data.state, 'Preparing');
   assert.equal((await call('/call', { token, kind: 'Bill' })).status, 200);
-  const [waiting] = (await call('/queue', undefined, chef)).data.calls; assert.equal(waiting.seat, 4);
-  assert.equal((await call('/attend', waiting, chef)).status, 200);
+  const [waiting] = (await call('/queue', undefined, counter)).data.calls; assert.equal(waiting.seat, 4);
+  assert.equal((await call('/attend', waiting, counter)).status, 200);
   assert.equal((await call('/tables.zip', undefined, manager)).status, 200);
   await assert.rejects(client.batch(["INSERT INTO hidden(id,day) VALUES('x','y')", "INSERT INTO hidden(id,day) VALUES('x','y')"], 'write'));
   assert.equal((await client.execute('SELECT count(*) AS n FROM hidden')).rows[0].n, 0, 'A failed batch leaves nothing behind');

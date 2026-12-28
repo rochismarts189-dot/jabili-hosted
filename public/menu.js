@@ -125,7 +125,7 @@ function thumb(d) {
   if (!hasPhoto(d) || (d.type === "m" && filter === "n")) return "";
   return (
     '<img class="thumb" loading="lazy" decoding="async" width="90" height="76" src="' +
-    photo(d) +
+    (d.image || embedded[d.id] || "/dishes/" + d.id + "-s.webp?v=3") +
     '" alt="">'
   );
 }
@@ -285,7 +285,7 @@ function render() {
   groups = [...new Set(matches.map((d) => d.category))];
   nav.innerHTML = groups
     .map((g, i) => `<button data-go="${i}">${esc(heading(g))}</button>`)
-    .join("");
+    .join("") + '<i class="pill" aria-hidden="true"></i>';
   active = -1;
   book.innerHTML =
     groups
@@ -333,6 +333,7 @@ function sync() {
   nav.querySelector("[aria-current]")?.removeAttribute("aria-current");
   const tab = nav.children[i];
   tab.setAttribute("aria-current", "true");
+  nav.lastChild.style.cssText = `width:${tab.offsetWidth}px;height:${tab.offsetHeight}px;translate:${tab.offsetLeft}px ${tab.offsetTop}px`;
   nav.scrollLeft = tab.offsetLeft - (nav.clientWidth - tab.offsetWidth) / 2;
 }
 addEventListener("scroll", sync, { passive: true });
@@ -400,7 +401,7 @@ $("#index").onclick = $("#jump").onclick = () =>
       )
       .join("") || "Clear your search to see categories.",
   );
-function detail(d) {
+function detail(d, from) {
   const opts = options(d),
     first = Math.max(
       opts.findIndex((v) => v.price != null),
@@ -431,6 +432,11 @@ ${!d.available ? "<p>Temporarily unavailable</p>" : askOnly(d) ? "<p>Please ask 
         img.naturalWidth > 0 && img.naturalWidth < 250,
       );
     img.complete ? fit() : (img.onload = fit);
+    if (from) {
+      // The photo already on screen stands in until the large one arrives.
+      img.parentElement.style.background = `url("${from.src}") center / cover`;
+      effects.grow(from, img.parentElement);
+    }
   }
   if ($("#choose")) {
     const chosen = () => opts[$("input[name=choice]:checked")?.value];
@@ -521,8 +527,18 @@ function restore(data) {
     statusBar();
     $("#callStaff").hidden = false;
     askStaff("/calls").catch(() => {});
+    // Changes arrive at once. The timer is for when the connection is down.
+    const link = live("guest", (what) => {
+      if (what !== "menu") poll();
+      if (what !== "orders") checkMenu();
+    });
     poll();
-    setInterval(poll, 2500);
+    let asked = Date.now();
+    setInterval(() => {
+      if (link.up && Date.now() - asked < 20000) return;
+      asked = Date.now();
+      poll();
+    }, 4000);
   } else if (data.preview) {
     $("#visit").hidden = false;
     $("#visit").textContent = "Menu preview · Ordering opens after manager review";
@@ -612,7 +628,10 @@ function update() {
       .reduce((a, c) => a + c.qty, 0);
     const box = b.closest(".stepper"),
       qty = box.querySelector(".qty");
-    if (qty.textContent !== String(n || "")) qty.textContent = n || "";
+    if (qty.textContent !== String(n || "")) {
+      qty.textContent = n || "";
+      if (n) effects.pop(qty);
+    }
     box.classList.toggle("on", !!n);
   }
 }
@@ -727,7 +746,7 @@ async function sendTicket() {
   }
 }
 const labelFor = {
-  New: "Sent to kitchen",
+  New: "Order received",
   Preparing: "Cooking",
   Ready: "Ready to serve",
   Served: "Served",
@@ -882,10 +901,14 @@ function serviceSheet() {
 }
 $("#callStaff").onclick = serviceSheet;
 
-let checking = false;
+let checking = false,
+  pollAgain = false,
+  checkMenu = () => {};
 async function poll() {
-  if (checking || document.hidden) return;
+  if (checking) return (pollAgain = true);
+  if (document.hidden) return;
   checking = true;
+  pollAgain = false;
   try {
     if (calls.some((c) => !c.done) || justAnswered()) await askStaff("/calls");
     else drawCalls();
@@ -909,6 +932,7 @@ async function poll() {
     $("#tracker").textContent = "Reconnecting · View last update";
   } finally {
     checking = false;
+    if (pollAgain) poll();
   }
 }
 $("#lang").onclick = () => {
@@ -966,7 +990,7 @@ document.addEventListener("click", (e) => {
     if (pending) return pendingView();
     const d = rows.find((d) => d.id === (id || plus));
     if (plus && !d.variants.length) add(d);
-    else detail(d);
+    else detail(d, id && b.querySelector("img:not([hidden])"));
   }
   if (more != null || minus != null || b.id === "clear") {
     if (b.id === "clear") {
@@ -991,12 +1015,34 @@ document.addEventListener(
   },
   true,
 );
+// Saves this page on the phone once everything else is done.
+function keepCopy() {
+  if (!navigator.serviceWorker || /preview/.test(location.search)) return;
+  const known = navigator.serviceWorker.controller;
+  setTimeout(async () => {
+    try {
+      await navigator.serviceWorker.register("/sw.js");
+      if (!known) (await navigator.serviceWorker.ready).active.postMessage("save");
+    } catch {}
+  }, 4000);
+}
+// Fetch the large photo as the finger lands, before the tap is finished.
+document.addEventListener(
+  "pointerdown",
+  (e) => {
+    const id = e.target.closest?.(".dish")?.dataset.id,
+      d = id && rows.find((d) => d.id === id);
+    if (d && hasPhoto(d)) new Image().src = photo(d);
+  },
+  { passive: true },
+);
 // While an update is spreading, a phone can briefly get this file with the older page.
 (window.earlyMenu || fetch("/menu" + location.search).then((r) => r.json()))
   .then((data) => {
     if (data.version && !new URLSearchParams(location.search).has("preview")) {
-      let checkingMenu = false;
-      async function checkMenu() {
+      let checkingMenu = false,
+        lastCheck = Date.now();
+      checkMenu = async () => {
         if (
           document.hidden ||
           checkingMenu ||
@@ -1006,6 +1052,7 @@ document.addEventListener(
         )
           return;
         checkingMenu = true;
+        lastCheck = Date.now();
         try {
           const r = await fetch("/changes");
           if (!r.ok || (await r.json()).version === data.version) return;
@@ -1063,8 +1110,11 @@ document.addEventListener(
         } finally {
           checkingMenu = false;
         }
-      }
-      setInterval(checkMenu, 12000);
+      };
+      // At a table, menu changes are announced. This is the slower safety check.
+      setInterval(() => {
+        if (Date.now() - lastCheck > (seat && intakeOpen ? 40000 : 11000)) checkMenu();
+      }, 12000);
       document.addEventListener("visibilitychange", checkMenu);
       window.addEventListener("online", checkMenu);
     }
@@ -1097,6 +1147,10 @@ document.addEventListener(
     if (data.preview)
       $("#status").textContent = "Menu preview · Awaiting review";
     render();
+    effects.ready();
+    // Opened from the phone's own copy: look for changes straight away.
+    if ("saved" in document.documentElement.dataset) checkMenu();
+    keepCopy();
   })
   .catch(
     () =>

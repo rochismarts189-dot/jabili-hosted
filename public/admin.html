@@ -194,8 +194,30 @@
       </form>
       <div id="studio" hidden>
         <div class="workspace-intro"><div><span class="eyebrow">Restaurant operations</span><h2>Make service feel effortless.</h2><p>Keep today running smoothly. Publish menu changes when they’re ready.</p></div><a class="quiet-link" href="/" target="_blank" rel="noopener">View guest menu</a></div>
-        <nav class="workspace-nav" aria-label="Manager workspace"><a href="/orders">Order desk<span>Check orders & print KOTs</span></a><a href="#availability">Today’s availability<span>Hide sold-out dishes</span></a><a href="#menuEditor">Menu editor<span>Prices, dishes & categories</span></a><a href="/tables">Table codes<span>Print & share QR codes</span></a><a href="/kitchen">Kitchen board<span>Monitor live service</span></a></nav>
-        <div class="responsibility"><b>Your role: Manager</b><span>Check new orders and print their KOTs at the order desk. Keep prices accurate, manage availability and publish the menu.</span></div>
+        <nav class="workspace-nav" aria-label="Manager workspace"><a href="/counter">Counter<span>Orders from every table</span></a><a href="/captain">Captain<span>Table calls & serving</span></a><a href="#staffLogins">Staff logins<span>Counter & captain passwords</span></a><a href="#availability">Today’s availability<span>Hide sold-out dishes</span></a><a href="#menuEditor">Menu editor<span>Prices, dishes & categories</span></a><a href="/tables">Table codes<span>Print & share QR codes</span></a></nav>
+        <div class="responsibility"><b>Your role: Manager</b><span>You can open the counter and captain screens, set their passwords, change the menu and prices, and prepare the table codes.</span></div>
+        <details id="staffLogins">
+          <summary>Staff logins · <span id="loginsState"></span></summary>
+          <p id="loginsHelp"></p>
+          <div class="login-cards">
+            <form class="login-card" data-role="counter">
+              <h3>Counter</h3>
+              <p>For the Windows computer. Accepts orders and can pause phone ordering.</p>
+              <p class="login-state" role="status"></p>
+              <label>New password<input name="password" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="200" required /></label>
+              <button class="primary">Save password</button>
+              <div class="login-more" hidden><button type="button" data-action="signout">Sign out all devices</button><button type="button" data-action="off">Turn this login off</button></div>
+            </form>
+            <form class="login-card" data-role="captain">
+              <h3>Captain</h3>
+              <p>For the tablet or phone. Answers table calls and serves food.</p>
+              <p class="login-state" role="status"></p>
+              <label>New password<input name="password" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="200" required /></label>
+              <button class="primary">Save password</button>
+              <div class="login-more" hidden><button type="button" data-action="signout">Sign out all devices</button><button type="button" data-action="off">Turn this login off</button></div>
+            </form>
+          </div>
+        </details>
         <details id="availability">
           <summary>Today’s availability · Hide or restore dishes</summary>
           <p>

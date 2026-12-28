@@ -12,11 +12,8 @@ const kot = (() => {
         localStorage.setItem(key, JSON.stringify(value));
       } catch {}
     };
-  // These choices belong to this device: only the one beside the printer should print by itself.
-  // The order desk has no automatic option: the manager checks each order first.
-  const autoBox = $("#kotAuto");
-  let auto = !!autoBox && read("kotAuto", false),
-    after = read("kotAfter", 0),
+  // These choices belong to this device. Printing stays off until someone here says a printer is connected.
+  let on = read("kotOn", false) === true,
     paper = read("kotPaper", 80) === 58 ? 58 : 80,
     printed = read("kotPrinted", []);
   const page = document.createElement("style"),
@@ -61,25 +58,20 @@ const kot = (() => {
     return performance.now() - start;
   }
 
-  const box = $("#kotSetup"),
-    note = $("#kotNote");
+  const note = $("#kotNote");
   function show() {
-    if (autoBox) autoBox.checked = auto;
+    $("#kotOn").checked = on;
     $("#kotPaper").value = String(paper);
-    $("#kotState").textContent = auto ? "Automatic" : autoBox ? "Manual" : paper + " mm paper";
+    $("#kotState").textContent = on ? "On · " + paper + " mm paper" : "Off";
   }
-  if (autoBox) autoBox.onchange = (e) => {
-    auto = e.target.checked;
-    save("kotAuto", auto);
-    // Start with the next order instead of printing everything already on the board.
-    if (auto) {
-      after = Math.max(0, ...list.map((t) => t.id));
-      save("kotAfter", after);
-    }
-    note.textContent = auto
-      ? "Each new order will print once on this device."
-      : "Use Print KOT on an order.";
+  $("#kotOn").onchange = (e) => {
+    on = e.target.checked;
+    save("kotOn", on);
+    note.textContent = on
+      ? "Each order prints when you accept it. Close the print window straight away: guests cannot order while it stays open."
+      : "KOT printing is off. Orders still arrive here as usual.";
     show();
+    if (started) render();
   };
   $("#kotPaper").onchange = (e) => {
     paper = Number(e.target.value);
@@ -112,21 +104,7 @@ const kot = (() => {
   show();
   return {
     issue,
+    on: () => on,
     label: (t) => (printed.includes(t.id) ? "Reprint KOT" : "Print KOT"),
-    // Called after every check for orders.
-    arrivals(tickets) {
-      if (!auto) return;
-      const fresh = tickets.filter(
-        (t) => next[t.state] && t.id > after && !printed.includes(t.id),
-      );
-      if (!fresh.length) return;
-      const held = print(fresh);
-      render();
-      if (held > 1500) {
-        note.textContent =
-          "A print window opened and held this page. Guests cannot order while it stays open. Set up direct printing on this computer, or turn automatic printing off.";
-        box.open = true;
-      }
-    },
   };
 })();

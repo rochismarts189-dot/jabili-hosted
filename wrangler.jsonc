@@ -12,6 +12,10 @@
 		"directory": "dist/static",
 		"run_worker_first": ["/"]
 	},
+	"durable_objects": {
+		"bindings": [{ "name": "LIVE", "class_name": "Live" }]
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Live"] }],
 	"d1_databases": [
 		{
 			"binding": "DB",

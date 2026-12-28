@@ -6,7 +6,7 @@ const moments = (() => {
   const scenes = {
     New: {
       title: "Order sent!",
-      text: "The kitchen has your order.",
+      text: "The restaurant has your order.",
       time: 3000,
       art: `<svg viewBox="0 0 200 150"><path class="trail" d="M14 122C50 128 58 70 92 84s40 8 78-46" fill="none" stroke="#f3d69b" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 9"/>
  <g class="plane"><path fill="#fff9ed" d="M176 22 118 46l20 12z"/><path fill="#f3d69b" d="M176 22l-38 36 4 26 11-15z"/><path fill="#e2b768" d="M138 58l4 26 7-19z"/></g></svg>`,

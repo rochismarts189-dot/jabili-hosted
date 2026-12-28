@@ -64,6 +64,7 @@ async function load() {
     refresh();
     qr();
     msg("");
+    showLogins(await api("/logins"), true);
   } catch (err) {
     $("signin").hidden = false;
     if (err.message !== "Sign in to continue") msg(err.message);
@@ -631,4 +632,48 @@ $("stockSearch").oninput = drawStock;
 $("onlyHidden").onclick = () => {
   onlyHidden = !onlyHidden;
   drawStock();
+};
+
+// Staff logins: the manager sets the counter and captain passwords, and can sign their devices out.
+const loginCards = [...document.querySelectorAll(".login-card")];
+function showLogins({ minimum, logins }, first) {
+  $("loginsHelp").textContent = `Choose a different password for each, ${minimum} characters or more. Three or four words are easy to remember. Saving a new password signs out the devices using the old one.`;
+  for (const card of loginCards) {
+    const { changed, devices } = logins.find((l) => l.role === card.dataset.role);
+    card.password.minLength = minimum;
+    card.querySelector(".login-state").textContent = changed
+      ? `On · ${devices} ${devices === 1 ? "device" : "devices"} signed in`
+      : "Not set up yet";
+    card.querySelector(".login-more").hidden = !changed;
+    card.querySelector(".primary").textContent = changed ? "Change password" : "Save password";
+  }
+  const missing = logins.filter((l) => !l.changed).length;
+  $("loginsState").textContent = missing ? "Set up needed" : "Counter and captain";
+  if (first && missing) $("staffLogins").open = true;
+}
+async function changeLogin(card, action, password) {
+  const name = card.querySelector("h3").textContent, state = card.querySelector(".login-state");
+  try {
+    showLogins(await api("/logins", { role: card.dataset.role, action, password }));
+    if (action === "set") {
+      card.reset();
+      state.textContent = `Saved. Give this password to the ${name.toLowerCase()}. It is not shown again.`;
+    }
+  } catch (e) {
+    state.textContent = e.message;
+  }
+}
+for (const card of loginCards) {
+  card.onsubmit = (e) => {
+    e.preventDefault();
+    changeLogin(card, "set", card.password.value);
+  };
+  card.onclick = (e) => {
+    const { action } = e.target.dataset, name = card.querySelector("h3").textContent.toLowerCase();
+    if (action === "signout" && confirm(`Sign out every ${name} device?`)) changeLogin(card, action);
+    if (action === "off" && confirm(`Turn the ${name} login off? Its devices are signed out and the password stops working.`)) changeLogin(card, action);
+  };
+}
+$("staffLogins").ontoggle = async (e) => {
+  if (e.target.open) showLogins(await api("/logins"));
 };

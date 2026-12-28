@@ -1,6 +1,6 @@
 #!/bin/bash
 # One-time setup, run by the site's owner: signs in to Cloudflare, adds the free database, publishes the site
-# and sets the staff passwords. Passwords go straight to Cloudflare and are not shown or saved on this computer.
+# and sets the manager password. It goes straight to Cloudflare and is not shown or saved on this computer.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export WRANGLER_HIDE_BANNER=true WRANGLER_SEND_METRICS=false
@@ -11,7 +11,6 @@ ask() {
   while true; do
     read -rsp "$1: " REPLY_VALUE; echo
     if [ ${#REPLY_VALUE} -lt 16 ]; then echo "  Too short: use at least 16 characters."; continue; fi
-    if [ "$REPLY_VALUE" = "${2:-}" ]; then echo "  Use a different password from the manager one."; continue; fi
     read -rsp "Type it again: " again; echo
     [ "$REPLY_VALUE" = "$again" ] && return
     echo "  They did not match. Try again."
@@ -34,20 +33,20 @@ tables=$(wr d1 execute jabili-orders --remote --json --command "SELECT name,sql 
 [[ $tables == *'"tickets"'* ]] || wr d1 execute jabili-orders --remote --yes --file drizzle/0000_restaurant.sql >/dev/null || stop "The tables were not created. Contact your developer."
 [[ $tables == *'"calls"'* ]] || wr d1 execute jabili-orders --remote --yes --file drizzle/0002_calls.sql >/dev/null || stop "The tables were not created. Contact your developer."
 [[ $tables == *"seats INTEGER"* ]] || wr d1 execute jabili-orders --remote --yes --file drizzle/0004_table_count.sql >/dev/null || stop "The tables were not updated. Contact your developer."
+[[ $tables == *staff_logins* ]] || wr d1 execute jabili-orders --remote --yes --file drizzle/0005_staff_logins.sql >/dev/null || stop "The tables were not updated. Contact your developer."
 echo "  Tables are ready."
 
 echo; echo "Step 3 of 4: publish the site"
 echo "  If it asks for a workers.dev name, choose a short one. It becomes part of the web address."
 wr deploy || stop "Publishing did not finish. Send the message above to your developer."
 
-echo; echo "Step 4 of 4: staff passwords. Nothing appears while you type; that is normal."
+echo; echo "Step 4 of 4: manager password. Nothing appears while you type; that is normal."
 names=$(wr secret list 2>&1) || stop "Could not check the settings. Run this again."
-if [[ $names == *ADMIN_PASSWORD* && $names == *KITCHEN_PASSWORD* && $names == *TABLES_SECRET* ]]; then echo "  Already added."; else
+if [[ $names == *ADMIN_PASSWORD* && $names == *TABLES_SECRET* ]]; then echo "  Already added."; else
   ask "New manager password (16+ characters)"; manager=$REPLY_VALUE
-  ask "New kitchen password (16+ characters)" "$manager"; kitchen=$REPLY_VALUE
   # Signs the table codes. Changing it later would stop printed QR codes from working, so it is only set once.
   table=""; [[ $names == *TABLES_SECRET* ]] || table=$(openssl rand -hex 32)
-  printf '%s\n%s\n%s\n' "$manager" "$kitchen" "$table" | node -e 'const [a,k,t]=require("fs").readFileSync(0,"utf8").split("\n");console.log(JSON.stringify({ADMIN_PASSWORD:a,KITCHEN_PASSWORD:k,...(t&&{TABLES_SECRET:t})}))' | wr secret bulk >/dev/null || stop "The passwords were not saved. Run this again."
-  echo "  Passwords saved."
+  printf '%s\n%s\n' "$manager" "$table" | node -e 'const [a,t]=require("fs").readFileSync(0,"utf8").split("\n");console.log(JSON.stringify({ADMIN_PASSWORD:a,...(t&&{TABLES_SECRET:t})}))' | wr secret bulk >/dev/null || stop "The password was not saved. Run this again."
+  echo "  Password saved. Set the counter and captain passwords in the manager workspace, under Staff logins."
 fi
 echo; echo "All set."
