@@ -91,9 +91,10 @@ const effects = (() => {
       const source = [
         ...(dialog
           ? dialog.querySelectorAll(".frame img")
-          : document.querySelectorAll(
-              `article:has([data-add="${CSS.escape(id)}"]) .thumb, [data-add="${CSS.escape(id)}"] span`,
-            )),
+          : [...document.querySelectorAll(`[data-add="${CSS.escape(id)}"]`)].flatMap((b) => [
+              ...b.closest("article").querySelectorAll(".thumb"),
+              ...b.querySelectorAll("span"),
+            ])),
       ].find(onScreen);
       const dock = document.querySelector("#dock");
       const target = dock.hidden ? document.querySelector("#count") : dock;

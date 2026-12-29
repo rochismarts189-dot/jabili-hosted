@@ -101,8 +101,10 @@ article,
   font-size: 13px;
   color: var(--ink);
   background: var(--light);
-  border-radius: 50%;
+  border-radius: 11px;
   min-width: 22px;
+  padding: 0 5px;
+  box-sizing: border-box;
   line-height: 22px;
 }
 header {

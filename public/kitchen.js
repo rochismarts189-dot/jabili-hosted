@@ -249,7 +249,7 @@ function render() {
       .map((t) => {
         const action = next[t.state],
           mine = action && !(captain && t.state === "New" && !isDue(t));
-        return `<article class="${t.state}" data-ticket="${t.id}"><div class="head"><div><span class="state">${t.state}</span><strong>Table ${String(t.seat).padStart(2, "0")}</strong></div><div class="right">#${t.id}<br>${action ? '<time data-time="' + t.placed + '"></time>' : new Date(t.updated).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</div></div>
+        return `<article class="${t.state}" data-ticket="${t.id}"><div class="head"><div><span class="state">${t.state}</span><strong>Table ${String(t.seat).padStart(2, "0")}</strong></div><div class="right">#${t.id}<br>${action ? '<time data-time="' + t.placed + '"></time>' : new Date(t.updated).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })}</div></div>
  <div class="body">${t.items.map((i) => `<div class="item"><b>${i.qty}×</b><div>${esc(i.name)}${i.option ? " · " + esc(i.option) : ""}<small>${esc(i.category)} ${esc(i.sub)}</small></div></div>`).join("")}${t.note ? "<p><strong>Guest note</strong><br>" + esc(t.note) + "</p>" : ""}${action ? '<div class="total"><span>Total</span> <b>₹' + t.total + "</b></div>" : ""}</div>
  <div class="foot">${mine ? `${t.state !== "Ready" && (!captain || covering() || isLate(t)) ? '<button data-id="' + t.id + '" data-to="Declined">Decline</button>' : ""}<button class="go" data-id="${t.id}" data-to="${action[0]}">${action[1]}</button>` : "<small>" + (action ? "Waiting for the counter to accept" : t.state + (t.paid ? " and paid" : "") + " · ₹" + t.total) + "</small>"}${t.state === "Served" && !t.paid && Date.now() + clock - t.updated < 29 * 60000 ? `<button data-id="${t.id}" data-to="Ready">Put back · not served yet</button>` : ""}${captain || t.state === "New" || !kot.on() ? "" : `<button class="kot" data-kot="${t.id}">${kot.label(t)}</button>`}</div></article>`;
       })
@@ -436,7 +436,7 @@ function drawBill() {
   const old = orders.some((t) => t.placed < last - 90 * 60000);
   $("#billNote").classList.toggle("old", old || news);
   $("#billNote").textContent = !orders.length
-    ? "Nothing to pay at this table."
+    ? "Everything at this table is paid."
     : news
       ? "A new order came in while this bill was open. Tick it to add it."
     : old
@@ -445,7 +445,7 @@ function drawBill() {
   $("#billOrders").innerHTML = orders
     .map(
       (t) =>
-        `<label data-order="${t.id}"><input type="checkbox"${left.has(t.id) ? "" : " checked"}><span><strong>#${t.id} · ${new Date(t.placed).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}${t.state === "Served" ? "" : " · " + t.state}</strong>${t.items.map((i) => `<span class="line"><span>${i.qty} × ${esc(i.name)}${i.option ? " · " + esc(i.option) : ""}</span><span>₹${Math.round(i.price * 100) * i.qty / 100}</span></span>`).join("")}</span></label>`,
+        `<label data-order="${t.id}"><input type="checkbox"${left.has(t.id) ? "" : " checked"}><span><strong>#${t.id} · ${new Date(t.placed).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })}${t.state === "Served" ? "" : " · " + t.state}</strong>${t.items.map((i) => `<span class="line"><span>${i.qty} × ${esc(i.name)}${i.option ? " · " + esc(i.option) : ""}</span><span>₹${Math.round(i.price * 100) * i.qty / 100}</span></span>`).join("")}</span></label>`,
     )
     .join("");
   $("#billTotal").textContent = "₹" + sum(ticked());

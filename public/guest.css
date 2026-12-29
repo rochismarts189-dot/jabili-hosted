@@ -262,3 +262,8 @@ dialog::backdrop { background: #06170fd9; }
 @keyframes fly { from { opacity: 0; transform: translate(-150px, 92px) rotate(24deg) scale(.55); } 55% { transform: translate(-62px, 46px) rotate(-10deg) scale(.85); } }
 @keyframes bob { to { transform: translateY(-6px) rotate(-2deg); } }
 @keyframes flyTrail { from { opacity: 0; stroke-dashoffset: 60; } to { opacity: 1; stroke-dashoffset: 0; } }
+/* The simple list for very old phones. */
+.plain .sticky, .plain #dock, .plain .bar button, .plain .hero-copy, .plain .hero-food { display: none; }
+.plain h2 { margin: 26px 0 6px; color: var(--cream); }
+.plainDish { margin: 0; padding: 11px 0; border-bottom: 1px solid rgba(255, 255, 255, .16); color: var(--cream); }
+.plainDish b { display: block; font-weight: 600; }

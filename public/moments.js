@@ -267,7 +267,7 @@ const moments = (() => {
   return {
     // Changes older than three minutes happened while the guest was away: skip them.
     play(ticket) {
-      if (!Object.hasOwn(scenes, ticket.state) || Date.now() - ticket.updated > 180000) return;
+      if (!Object.hasOwn(scenes, ticket.state) || (ticket.now || Date.now()) - ticket.updated > 180000) return;
       const waiting = queue.findIndex((q) => q.id === ticket.id);
       if (waiting >= 0) queue.splice(waiting, 1);
       queue.push({ id: ticket.id, state: ticket.state });

@@ -1,3 +1,19 @@
+// Small additions for phones that have not been updated since about 2021.
+if (!Object.hasOwn) Object.hasOwn = (o, key) => Object.prototype.hasOwnProperty.call(o, key);
+if (!Array.prototype.findLastIndex) {
+  const add = (name, value) => Object.defineProperty(Array.prototype, name, { value, writable: true, configurable: true });
+  add("findLastIndex", function (test) {
+    for (let i = this.length - 1; i >= 0; i--) if (test(this[i], i, this)) return i;
+    return -1;
+  });
+  add("findLast", function (test) {
+    return this[this.findLastIndex(test)];
+  });
+}
+if (!String.prototype.replaceAll)
+  String.prototype.replaceAll = function (from, to) {
+    return this.split(from).join(to);
+  };
 // Gets the menu as early as possible, before the rest of the page is ready.
 (() => {
   const ask = () => fetch("/menu" + location.search).then((r) => r.json());

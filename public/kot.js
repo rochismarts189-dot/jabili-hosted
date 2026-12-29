@@ -36,7 +36,7 @@ const kot = (() => {
     return `<section><header>${logo}<span>Kitchen order ticket</span></header>
  ${t.sample ? "<em>TEST</em>" : t.state === "Declined" ? "<em>DECLINED</em>" : printed.includes(t.id) ? "<em>REPRINT</em>" : ""}
  <div class="where"><strong>TABLE ${String(t.seat).padStart(2, "0")}</strong><span>KOT #${Number(t.id)}</span></div>
- <time>${new Date(t.placed).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</time>
+ <time>${new Date(t.placed).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })}</time>
  <table>${t.items.map((i) => `<tr><td>${Number(i.qty)}</td><td>${esc(i.name)}${i.option ? "<i>" + esc(i.option) + "</i>" : ""}<small>${esc([i.category, i.sub].filter(Boolean).join(" · "))}</small></td></tr>`).join("")}</table>
  <div class="sum">${t.items.length} ${t.items.length === 1 ? "item" : "items"} · ${portions} ${portions === 1 ? "portion" : "portions"}</div>
  ${t.note ? `<div class="note"><b>NOTE</b>${esc(t.note)}</div>` : ""}</section>`;

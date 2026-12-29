@@ -13,7 +13,7 @@ for (const name of fs.readdirSync('public/dishes')) if (name.endsWith('-s.webp')
 
 // The guest page travels as one download: its styles and scripts are written into it, and the menu follows at the end.
 const read = name => fs.readFileSync('public/' + name, 'utf8');
-const small = (name, loader) => transformSync(read(name), { loader, minify: true, charset: 'utf8' }).code.trim();
+const small = (name, loader) => transformSync(read(name), { loader, minify: true, charset: 'utf8', ...(loader === 'js' && { target: name === 'plain.js' ? 'es5' : 'es2019' }) }).code.trim();
 const hashes = [];
 const script = name => {
   const code = small(name, 'js');
@@ -35,7 +35,8 @@ swap('<script src="/back.js" defer></script>', '');
 swap('<script src="/live.js" defer></script>', '');
 swap('<script src="/moments.js" defer></script>', '');
 swap('<script src="/menu.js" defer></script>', '');
-swap('</body>', script('back.js') + script('live.js') + script('moments.js') + script('menu.js') + '<!--menu--></body>');
+swap('<script src="/plain.js" defer></script>', '');
+swap('</body>', script('back.js') + script('live.js') + script('moments.js') + script('menu.js') + script('plain.js') + '<!--menu--></body>');
 const [before, after] = html.split('<!--menu-->');
 const security = Object.fromEntries(headers.find(h => h.source === '/(.*)').headers.map(x => [x.key, x.value]));
 // Only these exact scripts may run inside the page.

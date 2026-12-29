@@ -487,11 +487,12 @@ const scope = "jabili-" + token;
 if (token) document.documentElement.classList.add("scanned");
 // Scanning the code again opens a new tab. Orders sent from this phone in the last 6 hours stay with the guest.
 const visitKey = "jabili-visit-" + token,
+  // By this phone's own clock, which may be hours off the restaurant's.
   recent = (time) => time > Date.now() - 6 * 3600000;
 function visit() {
   try {
     const { orders = [], pending } = JSON.parse(localStorage.getItem(visitKey)) || {};
-    return { orders: orders.filter((t) => recent(t.placed)), pending: pending && recent(pending.at) ? pending : null };
+    return { orders: orders.filter((t) => recent(t.sent || t.placed)), pending: pending && recent(pending.at) ? pending : null };
   } catch {
     return { orders: [], pending: null };
   }
@@ -746,7 +747,7 @@ async function sendTicket() {
   pendingView();
   try {
     const t = await post("/order", pending);
-    historyList = withOrders([{ ...t, receipt: pending.receipt }], historyList);
+    historyList = withOrders([{ ...t, receipt: pending.receipt, sent: pending.at }], historyList);
     pending = null;
     cart = [];
     notes = "";
@@ -1100,6 +1101,7 @@ document.addEventListener(
 // While an update is spreading, a phone can briefly get this file with the older page.
 (window.earlyMenu || fetch("/menu" + location.search).then((r) => r.json()))
   .then((data) => {
+    if (!dlg.showModal) return window.plainMenu(); // Orders need sheets, which this browser cannot open.
     if (data.version && !new URLSearchParams(location.search).has("preview")) {
       let checkingMenu = false,
         lastCheck = Date.now();
@@ -1213,8 +1215,10 @@ document.addEventListener(
     if ("saved" in document.documentElement.dataset) checkMenu();
     keepCopy();
   })
-  .catch(
-    () =>
-      (book.innerHTML =
-        '<p class="empty">Menu could not load. <a href="">Try again</a></p>'),
-  );
+  .catch((e) => {
+    console.error(e);
+    // The menu arrived but this browser could not draw it.
+    if (rows.length && !$("#book article")) return window.plainMenu();
+    if (!rows.length) book.innerHTML = '<p class="empty">Menu could not load. <a href="">Try again</a></p>';
+  });
+window.menuStarted = true;
