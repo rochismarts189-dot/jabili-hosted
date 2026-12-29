@@ -221,9 +221,11 @@ function render() {
         `<button data-view="${f}" aria-pressed="${filter === f}"><b>${by(f).length}</b> ${f}</button>`,
     )
     .join("");
-  $("#seats").innerHTML = Array.from({ length: Math.max(tableCount, ...active.map((t) => t.seat)) + 1 }, (_, i) => {
+  $("#seats").innerHTML = Array.from({ length: Math.max(tableCount, ...list.filter((t) => next[t.state] || !t.paid).map((t) => t.seat)) + 1 }, (_, i) => {
     const count = active.filter((t) => !i || i === t.seat).length;
-    return `<button aria-pressed="${seat === i}" data-seat="${i}">${i ? "T" + String(i).padStart(2, "0") : "All tables"}${count ? "<b>" + count + "</b>" : ""}</button>`;
+    // Everything is served but not paid: easy to forget, so the table keeps a mark.
+    const owes = i && !count && owing(i).length;
+    return `<button aria-pressed="${seat === i}" data-seat="${i}">${i ? "T" + String(i).padStart(2, "0") : "All tables"}${count ? "<b>" + count + "</b>" : ""}${owes ? '<i title="Not paid yet" aria-label="not paid yet">₹</i>' : ""}</button>`;
   }).join("");
   const shown = by(filter);
   if (filter === "History") shown.reverse();
@@ -412,19 +414,31 @@ const owing = (n) => list.filter((t) => t.seat === n && t.state !== "Declined" &
 const sum = (tickets) => tickets.reduce((s, t) => s + Math.round(t.total * 100), 0) / 100;
 const sheet = $("#bill");
 let billSeat = 0,
-  left = new Set(), // Orders unticked by hand: they stay on the bill.
+  left = new Set(), // Unticked orders: they stay on the bill.
+  counted = new Set(), // Orders already seen on the open bill.
+  arrived = new Set(),
   undoing;
 backCloses(sheet);
 const ticked = () => owing(billSeat).filter((t) => !left.has(t.id));
 function drawBill() {
   const orders = owing(billSeat),
     last = Math.max(...orders.map((t) => t.placed));
+  // An order arriving now must not change the amount the guest was just told, or be marked paid unseen.
+  for (const { id } of orders)
+    if (!counted.has(id)) {
+      counted.add(id);
+      left.add(id);
+      arrived.add(id);
+    }
+  const news = orders.some((t) => arrived.has(t.id) && left.has(t.id));
   $("#billTitle").textContent = "Table " + String(billSeat).padStart(2, "0") + " bill";
   // Nobody marked the last guests as paid: the new guests must not get their food on the bill.
   const old = orders.some((t) => t.placed < last - 90 * 60000);
-  $("#billNote").classList.toggle("old", old);
+  $("#billNote").classList.toggle("old", old || news);
   $("#billNote").textContent = !orders.length
     ? "Nothing to pay at this table."
+    : news
+      ? "A new order came in while this bill was open. Tick it to add it."
     : old
       ? "Check the times: some orders are over 90 minutes older. Untick any that belong to earlier guests."
       : captain ? "The counter takes the payment." : "Untick an order to leave it for later, for example when guests pay separately.";
@@ -440,6 +454,8 @@ function drawBill() {
 function openBill(n) {
   billSeat = n;
   left = new Set();
+  arrived = new Set();
+  counted = new Set(owing(n).map((t) => t.id));
   drawBill();
   sheet.showModal();
 }
@@ -526,7 +542,8 @@ document.addEventListener("click", async (e) => {
           id +
           " at table " +
           t.seat +
-          "? The guest will see this.",
+          "? The guest will see this." +
+          (t.paid ? " It is already paid, so give ₹" + t.total + " back." : ""),
       )
     )
       return;
@@ -541,7 +558,7 @@ const link = live("staff", () => started && refresh(), true);
 let checked = 0;
 function beat() {
   if (!started && !$("#auth").hidden) return;
-  if (Date.now() - checked > (link.up && online ? 14000 : 2500)) refresh();
+  if (Date.now() - checked > (!online ? 2500 : link.up ? 19000 : 7000)) refresh();
 }
 // Browsers slow a page's own timers when another program covers it. A worker's timer keeps going, so the counter still counts as open.
 try {

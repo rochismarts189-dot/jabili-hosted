@@ -24,6 +24,7 @@ export class Live extends DurableObject {
 const news = {
   '/order': [['staff', 'orders']], '/call': [['staff', 'orders']],
   '/advance': [['staff', 'orders'], ['guest', 'orders']], '/attend': [['staff', 'orders'], ['guest', 'orders']], '/settle': [['staff', 'orders'], ['guest', 'orders']],
+  '/logins': [['staff', 'orders']], // A device that was signed out closes its orders at once.
   '/intake': [['staff', 'orders'], ['guest', 'menu']], '/publish': [['guest', 'menu']], '/today': [['guest', 'menu']],
 };
 const hub = env => env.LIVE.get(env.LIVE.idFromName('jabili'), { locationHint: 'apac' });

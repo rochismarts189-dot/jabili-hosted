@@ -249,6 +249,9 @@ assert.equal((await call('/logout',{},manager)).r.status,200);
 assert.equal((await call('/draft',undefined,manager)).r.status,401);
 for(let i=0;i<8;i++) assert.equal((await call('/login',{password:'wrong'},'',{'CF-Connecting-IP':'test-rate-source'})).r.status,401);
 assert.equal((await call('/login',{password:'wrong'},'',{'CF-Connecting-IP':'test-rate-source'})).r.status,429);
+// Guesses sent at the same moment, or from many addresses of one IPv6 connection, share the same limit.
+const guesses=async address=>(await Promise.all(Array.from({length:40},(_,i)=>call('/login',{password:'wrong'+i},'',{'CF-Connecting-IP':address(i)})))).filter(l=>l.r.status===401).length;
+assert.equal(await guesses(()=>'198.51.100.7'),8); assert.equal(await guesses(i=>'2001:db8:1:2::'+i),8); assert.equal(await guesses(i=>'2001:db8::'+(i+1).toString(16)+':1:2:3'),8);
 assert.equal(sqlite.prepare('SELECT count(*) AS n FROM tickets').get().n,2);
 assert.ok(!sqlite.prepare('SELECT token FROM sessions').get().token.includes(counter.split('=')[1]),'Session cookie stored as hash');
 // Reading every order ever taken would use up the host's daily allowance after some weeks.

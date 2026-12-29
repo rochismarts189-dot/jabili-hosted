@@ -10,8 +10,8 @@ const live = (room, heard, always) => {
     up = false;
     socket = null;
     clearTimeout(timer);
-    if (tries < 9)
-      timer = setTimeout(connect, Math.min(30000, 700 * 2 ** tries++) * (0.7 + Math.random() * 0.6));
+    // Never gives up: after a long internet cut the page must not stay on the timer, which costs far more checks.
+    timer = setTimeout(connect, (tries < 9 ? Math.min(30000, 700 * 2 ** tries++) : 60000) * (0.7 + Math.random() * 0.6));
   };
   function connect() {
     if (socket || (document.hidden && !always)) return;

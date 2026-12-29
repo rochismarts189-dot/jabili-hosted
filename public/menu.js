@@ -564,7 +564,7 @@ function restore(data) {
     setInterval(() => {
       // An order nobody has accepted yet is checked more often, to tell the guest when to speak to staff.
       const waiting = historyList.some((t) => t.state === "New") || calls.some((c) => !c.done);
-      if (link.up && Date.now() - asked < (waiting ? 20000 : 60000)) return;
+      if (Date.now() - asked < (!link.up ? 7000 : waiting ? 20000 : 60000)) return;
       asked = Date.now();
       poll();
     }, 4000);
@@ -756,8 +756,15 @@ async function sendTicket() {
     moments.play(t);
   } catch (e) {
     if (e.code >= 400 && e.code < 500) {
+      // After the page was closed in between, the list is only kept with the order itself.
+      if (!cart.length) {
+        cart = pending.items
+          .filter((i) => rows.some((d) => d.id === i.id && d.available && (i.option ? d.variants.some((v) => v.name === i.option) : !d.variants.length)))
+          .map(({ id, option, qty }) => ({ id, option, qty }));
+        notes = pending.note || notes;
+      }
       pending = null;
-      remember();
+      update();
       selection();
       panel.prepend(
         Object.assign(document.createElement("p"), {
@@ -987,6 +994,8 @@ async function poll() {
     if (pollAgain) poll();
   }
 }
+// Nothing is checked while the phone is locked, so look as soon as the guest is back.
+document.addEventListener("visibilitychange", () => seat && !document.hidden && poll());
 $("#lang").onclick = () => {
   telugu = !telugu;
   try {
@@ -1165,7 +1174,7 @@ document.addEventListener(
       };
       // At a table, menu changes are announced. This is the slower safety check.
       setInterval(() => {
-        if (Date.now() - lastCheck > (seat && intakeOpen ? (link?.up ? 120000 : 40000) : 11000)) checkMenu();
+        if (Date.now() - lastCheck > (!seat ? 60000 : !intakeOpen ? 11000 : link?.up ? 120000 : 40000)) checkMenu();
       }, 12000);
       document.addEventListener("visibilitychange", checkMenu);
       window.addEventListener("online", checkMenu);

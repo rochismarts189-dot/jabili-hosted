@@ -11,7 +11,14 @@ const fail = (message, status = 400) => { const e = new Error(message); e.status
 const hex = (bytes) => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
 const hash = async (s) => hex(await crypto.subtle.digest('SHA-256', encoder.encode(s)));
 const random = (n = 32) => hex(crypto.getRandomValues(new Uint8Array(n)));
-const today = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+// The restaurant's day starts at 4 a.m. in India, so a dish that ran out stays hidden until a late dinner is over.
+const today = () => new Date(Date.now() + 19800000 - 4 * 3600000).toISOString().slice(0, 10);
+// One home connection owns many IPv6 addresses, so its first half counts as one visitor.
+const visitor = ip => {
+  if (!ip.includes(':')) return ip;
+  const [start, end] = ip.split('::').map(part => part ? part.split(':') : []);
+  return (end ? [...start, ...Array(Math.max(0, 8 - start.length - end.length)).fill('0'), ...end] : start).slice(0, 4).join(':');
+};
 const photoType = name => name.endsWith('.jpg') ? 'image/jpeg' : 'image/webp';
 const transitions = { New: ['Preparing', 'Declined'], Preparing: ['Ready', 'Declined'], Ready: ['Served'], Served: ['Ready'], Declined: [] }; // Served can be put back for half an hour, after a wrong tap.
 const routes = new Set(['/healthz','/session','/login','/logins','/logout','/menu','/changes','/order','/track','/call','/calls','/attend','/settle','/queue','/intake','/advance','/today','/seats','/links','/alerts','/draft','/save','/publish','/upload','/ocr','/qr.svg','/qr.png','/tables.zip']);
@@ -113,16 +120,16 @@ export async function handleAPI(request, env) {
     const matching = async (password, logins) => { for (const l of logins) if (await seal(l.role, l.salt, password) === l.secret) return l.role; return null; };
     if (post && path === '/login') {
       if (!env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.length < minimum) return send({ error: 'Staff access has not been configured.' }, 503);
-      const source = await hash(request.headers.get('CF-Connecting-IP') || request.headers.get('X-Real-IP') || 'unknown');
+      const source = await hash(visitor(request.headers.get('CF-Connecting-IP') || request.headers.get('X-Real-IP') || 'unknown'));
       const now = Date.now(), attempt = await first('SELECT count,started FROM login_attempts WHERE source=?', source);
       if (attempt && attempt.started > now - 60000 && attempt.count >= 8) return send({ error: 'Try again in one minute' }, 429);
       const password = String((await json()).password || '');
+      // Counted before looking, so many guesses sent at the same moment are not all looked at.
+      const guess = await first('INSERT INTO login_attempts(source,count,started) VALUES(?,1,?) ON CONFLICT(source) DO UPDATE SET count=CASE WHEN started>? THEN count+1 ELSE 1 END,started=CASE WHEN started>? THEN started ELSE excluded.started END RETURNING count', source, now, now-60000, now-60000);
+      if (guess.count > 8) return send({ error: 'Try again in one minute' }, 429);
       // The manager can always sign in, even before the staff logins have been set up.
       const signedRole = await hash(password) === await hash(env.ADMIN_PASSWORD) ? 'manager' : await matching(password, await all('SELECT role,salt,secret FROM staff_logins').catch(() => []));
-      if (!signedRole) {
-        await run('INSERT INTO login_attempts(source,count,started) VALUES(?,1,?) ON CONFLICT(source) DO UPDATE SET count=CASE WHEN started>? THEN count+1 ELSE 1 END,started=CASE WHEN started>? THEN started ELSE excluded.started END', source, now, now-60000, now-60000);
-        return send({ error: 'Incorrect password' }, 401);
-      }
+      if (!signedRole) return send({ error: 'Incorrect password' }, 401);
       const id = random();
       await db.batch([db.prepare('DELETE FROM login_attempts WHERE source=? OR started<?').bind(source,now-60000),db.prepare('DELETE FROM sessions WHERE expires<?').bind(now),db.prepare('INSERT INTO sessions(token,role,expires) VALUES(?,?,?)').bind(await hash(id), signedRole, now+workday*1000)]);
       return send({ ok: true, role: signedRole },200,{ 'Set-Cookie': `jabili=${id}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${workday}` });

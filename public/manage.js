@@ -661,7 +661,7 @@ async function stockRequest(change) {
     stock = await api("/today", change);
     drawStock();
     $("stockMsg").textContent = change
-      ? change.name + (change.hide ? " hidden until midnight." : " restored.")
+      ? change.name + (change.hide ? " hidden until 4 a.m." : " restored.")
       : "";
   } catch (e) {
     $("stockMsg").textContent = e.message;

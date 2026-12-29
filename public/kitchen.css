@@ -139,6 +139,16 @@ button[aria-pressed="true"],
   border-radius: 4px;
   margin-left: 5px;
 }
+#seats i {
+  display: inline-block;
+  border: 1px solid #a4442c;
+  color: #a4442c;
+  background: #fff8ea;
+  padding: 0 6px;
+  border-radius: 4px;
+  margin-left: 5px;
+  font: 600 14px/1.4 system-ui, sans-serif;
+}
 #board {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(325px, 100%), 1fr));
