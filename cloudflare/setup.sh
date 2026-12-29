@@ -35,6 +35,7 @@ tables=$(wr d1 execute jabili-orders --remote --json --command "SELECT name,sql 
 [[ $tables == *"seats INTEGER"* ]] || wr d1 execute jabili-orders --remote --yes --file drizzle/0004_table_count.sql >/dev/null || stop "The tables were not updated. Contact your developer."
 [[ $tables == *staff_logins* ]] || wr d1 execute jabili-orders --remote --yes --file drizzle/0005_staff_logins.sql >/dev/null || stop "The tables were not updated. Contact your developer."
 [[ $tables == *last_staff* ]] || wr d1 execute jabili-orders --remote --yes --file drizzle/0006_alerts.sql >/dev/null || stop "The tables were not updated. Contact your developer."
+[[ $tables == *"paid INTEGER"* ]] || wr d1 execute jabili-orders --remote --yes --file drizzle/0007_paid.sql >/dev/null || stop "The tables were not updated. Contact your developer."
 echo "  Tables are ready."
 
 echo; echo "Step 3 of 4: publish the site"

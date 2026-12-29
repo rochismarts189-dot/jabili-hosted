@@ -20,7 +20,9 @@ QR table ordering for Jabili Restaurant, Srikakulam. Guests scan the code on the
 3. For each new order, tap **Accept order** and tell the kitchen.
 4. The counter or the captain taps **Mark ready** when the food is cooked and **Mark served** when it reaches the table.
 5. The captain answers waiter and bill requests with **On my way**.
-6. Hide sold-out dishes in the manager workspace under **Today's availability**. They return at midnight.
+6. For the bill, tap **See bill** on the request, or choose the table and tap its bill. It adds up every phone order at that table that is not paid yet. When the money is in, tap **Mark as paid** at the counter, so the next guests start from zero. Untick orders when guests pay separately. Add taxes and anything ordered in person yourself.
+7. Tapped **Mark served** by mistake? Open **History** and tap **Put back** within half an hour.
+8. Hide sold-out dishes in the manager workspace under **Today's availability**. They return at midnight.
 
 ## If the counter page is closed
 

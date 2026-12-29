@@ -13,8 +13,8 @@ const hash = async (s) => hex(await crypto.subtle.digest('SHA-256', encoder.enco
 const random = (n = 32) => hex(crypto.getRandomValues(new Uint8Array(n)));
 const today = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
 const photoType = name => name.endsWith('.jpg') ? 'image/jpeg' : 'image/webp';
-const transitions = { New: ['Preparing', 'Declined'], Preparing: ['Ready', 'Declined'], Ready: ['Served'], Served: [], Declined: [] };
-const routes = new Set(['/healthz','/session','/login','/logins','/logout','/menu','/changes','/order','/track','/call','/calls','/attend','/queue','/intake','/advance','/today','/seats','/links','/alerts','/draft','/save','/publish','/upload','/ocr','/qr.svg','/qr.png','/tables.zip']);
+const transitions = { New: ['Preparing', 'Declined'], Preparing: ['Ready', 'Declined'], Ready: ['Served'], Served: ['Ready'], Declined: [] }; // Served can be put back for half an hour, after a wrong tap.
+const routes = new Set(['/healthz','/session','/login','/logins','/logout','/menu','/changes','/order','/track','/call','/calls','/attend','/settle','/queue','/intake','/advance','/today','/seats','/links','/alerts','/draft','/save','/publish','/upload','/ocr','/qr.svg','/qr.png','/tables.zip']);
 // A sign-in lasts from opening to closing time, so the counter is never signed out in the middle of dinner.
 const workday = 16 * 3600;
 // A screen counts as open while it keeps asking for orders. Ordering stays open for hours after that,
@@ -201,8 +201,9 @@ export async function handleAPI(request, env) {
         items.push({name:d.name,sub:d.sub,category:d.category,option:item.option,price,qty:item.qty,type:v?.type||d.type});
       }
       if(units>99) return send({error:'Up to 99 portions per ticket.'},400);
+      // At most 12 orders a minute and 20 unanswered ones per table, so one phone cannot bury the others.
       // Unique receipt proof makes concurrent retries idempotent across Worker instances.
-      const [inserted,saved]=await db.batch([sql("INSERT OR IGNORE INTO tickets(seat,proof,stamp,items,total,note,state,placed,updated) SELECT ?,?,?,?,?,?,'New',?,? WHERE (SELECT COUNT(*) FROM tickets WHERE seat=? AND placed>?)<12",seat,proof,stamp,JSON.stringify(items),total/100,b.note.trim(),now,now,seat,now-60000),sent]);
+      const [inserted,saved]=await db.batch([sql("INSERT OR IGNORE INTO tickets(seat,proof,stamp,items,total,note,state,placed,updated) SELECT ?,?,?,?,?,?,'New',?,? WHERE (SELECT COUNT(*) FROM tickets WHERE seat=? AND placed>?)<12 AND (SELECT COUNT(*) FROM tickets WHERE state='New' AND seat=? AND placed>?)<20",seat,proof,stamp,JSON.stringify(items),total/100,b.note.trim(),now,now,seat,now-60000,seat,now-16*3600000),sent]);
       const ticket=saved.results[0];
       if(!ticket) return send({error:'Too many tickets. Ask staff or retry in one minute.'},429);
       if(ticket.stamp!==stamp) return send({error:'Order already sent. Check its status.'},409);
@@ -245,7 +246,7 @@ export async function handleAPI(request, env) {
       let [[[valid],,,tickets,[service]],calls]=await Promise.all([read(),all('SELECT seat,kind,placed FROM calls WHERE done IS NULL AND placed>? ORDER BY placed',now-3*3600000).catch(()=>[])]);
       if(!valid) return send({error:'Sign in to continue'},401);
       if(!service) { await prepare(); [,,,tickets,[service]]=await read(); }
-      return send({role:valid.role,open:isOpen(service),counter:service.last_kitchen>now-present,seats:service.seats ?? 10,tickets:tickets.map(cleanTicket),calls,now});
+      return send({role:valid.role,open:isOpen(service),counter:service.last_kitchen>now-present,seats:service.seats ?? 10,tickets:tickets.map(t=>({...cleanTicket(t),paid:!!t.paid})),calls,now});
     }
     if(post && path==='/advance' && token) {
       const b=await json(); if(!Number.isSafeInteger(b.id)||!Object.hasOwn(transitions,b.from)||!transitions[b.from].includes(b.to)) fail('Invalid action');
@@ -253,7 +254,7 @@ export async function handleAPI(request, env) {
       // and to the captain while the counter page is closed or when a new order has waited two minutes.
       const serving=['Ready','Served'].includes(b.to);
       const away=Date.now()-present, deciding=" AND (role<>'captain' OR (SELECT last_kitchen FROM service WHERE id=1)<? OR (state='New' AND placed<?)))", late=Date.now()-120000;
-      const [valid,desk,changed]=await db.batch([who,sql('SELECT last_kitchen,(SELECT placed FROM tickets WHERE id=?) AS placed,(SELECT seat FROM tickets WHERE id=?) AS seat FROM service WHERE id=1',b.id,b.id),sql('UPDATE tickets SET state=?,updated=? WHERE id=? AND state=? AND '+signedIn+(serving?')':deciding),b.to,Date.now(),b.id,b.from,...pass,...(serving?[]:[away,late]))]);
+      const [valid,desk,changed]=await db.batch([who,sql('SELECT last_kitchen,(SELECT placed FROM tickets WHERE id=?) AS placed,(SELECT seat FROM tickets WHERE id=?) AS seat FROM service WHERE id=1',b.id,b.id),sql("UPDATE tickets SET state=?,updated=? WHERE id=? AND state=? AND (state<>'Served' OR updated>?) AND "+signedIn+(serving?')':deciding),b.to,Date.now(),b.id,b.from,Date.now()-30*60000,...pass,...(serving?[]:[away,late]))]);
       if(!valid.results.length) return send({error:'Sign in to continue'},401);
       if(!serving&&valid.results[0].role==='captain'&&desk.results[0]?.last_kitchen>=away&&!(b.from==='New'&&desk.results[0].placed<late)) return send({error:'Ask the counter to accept or decline orders.'},403);
       return changed.meta.changes ? send({ok:true,seat:desk.results[0]?.seat}) : send({error:'This ticket has already changed.'},409);
@@ -280,6 +281,13 @@ export async function handleAPI(request, env) {
       const b=await json(); if(!Number.isInteger(b.seat)||!['Waiter','Bill'].includes(b.kind)||!Number.isSafeInteger(b.placed)) fail('Invalid action');
       const changed=await run('UPDATE calls SET done=? WHERE seat=? AND kind=? AND placed=? AND done IS NULL',Date.now(),b.seat,b.kind,b.placed);
       return changed.meta.changes ? send({ok:true,seat:b.seat}) : send({error:'Someone has already attended this table.'},409);
+    }
+    // Taking the money for some or all of a table's orders, or undoing that.
+    if(post && path==='/settle') {
+      if(role==='captain') return send({error:'Bills are paid at the counter.'},403);
+      const b=await json(); if(!Number.isInteger(b.seat)||b.seat<1||b.seat>100||typeof b.paid!=='boolean'||!Array.isArray(b.ids)||!b.ids.length||b.ids.length>200||!b.ids.every(i=>Number.isSafeInteger(i)&&i>0)) fail('Invalid action');
+      const now=Date.now(), [changed]=await db.batch([sql(`UPDATE tickets SET paid=? WHERE id IN (SELECT value FROM json_each(?)) AND seat=? AND state<>'Declined' AND paid IS ${b.paid?'NULL':'NOT NULL'}`,b.paid?now:null,JSON.stringify(b.ids),b.seat),...(b.paid?[sql("UPDATE calls SET done=? WHERE seat=? AND kind='Bill' AND done IS NULL",now,b.seat)]:[])]);
+      return changed.meta.changes ? send({ok:true,seat:b.seat}) : send({error:'This bill has already changed.'},409);
     }
     if(!manager) return send({error:'Manager access required'},403);
     if(path==='/logins') {

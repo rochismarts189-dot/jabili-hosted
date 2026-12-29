@@ -222,6 +222,22 @@ assert.equal((await call('/order',{...order,token:token25,receipt:'8'.repeat(48)
 await call('/seats',{count:25},manager);
 assert.equal((await call('/menu?t='+token25)).data.seat,25,'The same code works again when the table returns');
 assert.equal((await call('/qr.svg?table=1',undefined,counter)).r.status,403);
+// The table's bill: every order that was not declined, until the counter takes the money.
+sqlite.exec(readFileSync(new URL('./drizzle/0007_paid.sql',import.meta.url),'utf8'));
+const billed=async(role=counter)=>(await call('/queue',undefined,role)).data.tickets.filter(t=>t.seat===25&&t.state!=='Declined'&&!t.paid).map(t=>t.id), pay=(ids,paid,role=counter,seat=25)=>call('/settle',{seat,ids,paid},role);
+const id25=order25.data.id; assert.deepEqual(await billed(),[id25]);
+await call('/call',{token:token25,kind:'Bill'});
+assert.equal((await pay([id25],true,captain)).r.status,403); assert.equal((await pay([id25],true,'')).r.status,401); assert.equal((await pay([id25],true,counter,1)).r.status,409,'Only orders from that table');
+for(const ids of [[],['1'],[0],[1.5],null]) assert.equal((await pay(ids,true)).r.status,400);
+assert.equal((await pay([id25],true)).data.seat,25); assert.deepEqual(await billed(),[]); assert.equal((await pay([id25],true)).r.status,409,'Paid once');
+assert.ok(!(await call('/queue',undefined,counter)).data.calls.some(c=>c.seat===25&&c.kind==='Bill'),'Paying answers the bill request');
+assert.equal((await pay([id25],false)).r.status,200); assert.deepEqual(await billed(),[id25],'A wrong tap can be undone');
+// A wrong tap on Mark served can be put back for half an hour.
+for(const [from,to] of [['New','Preparing'],['Preparing','Ready'],['Ready','Served'],['Served','Ready'],['Ready','Served']]) assert.equal((await call('/advance',{id:id25,from,to},counter)).r.status,200,from+' to '+to);
+sqlite.prepare('UPDATE tickets SET updated=? WHERE id=?').run(Date.now()-31*60000,id25); assert.equal((await call('/advance',{id:id25,from:'Served',to:'Ready'},counter)).r.status,409);
+// Unanswered orders cannot pile up without end.
+for(let i=0;i<20;i++) sqlite.prepare("INSERT INTO tickets(seat,proof,stamp,items,total,note,state,placed,updated) VALUES(25,?,'x','[]',1,'','New',?,?)").run('fake'+i,Date.now()-3600000,Date.now());
+assert.equal((await call('/order',{...order,token:token25,receipt:'7'.repeat(48)})).r.status,429); sqlite.prepare("DELETE FROM tickets WHERE proof LIKE 'fake%'").run();
 // A new password, a sign-out or switching a login off takes effect on every device at once.
 await call('/logins',{role:'captain',action:'signout'},manager); assert.equal((await call('/queue',undefined,captain)).r.status,401);
 const again=await login(captainPassword); assert.equal(again.role,'captain');

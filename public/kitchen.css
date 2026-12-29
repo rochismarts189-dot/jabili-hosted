@@ -486,3 +486,29 @@ button, a, summary { touch-action: manipulation; -webkit-tap-highlight-color: tr
 #soundPrompt[hidden], #alertPrompt[hidden] { display: none; }
 #alertPrompt { background: #173f30; border-color: #173f30; color: #fff; }
 #alertPrompt:disabled { opacity: 1; background: #fff6e0; border-color: #d0ad68; color: #3a3a21; cursor: default; }
+
+/* The table's bill */
+@media screen {
+  #tableBill { width: 100%; min-height: 50px; margin-top: 10px; border: 1px solid #d0ad68; border-radius: 12px; background: #fff6e0; color: #14382d; font-size: 16px; font-weight: 700; }
+  #tableBill[hidden], #notice[hidden] { display: none; }
+  #bill { width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); box-sizing: border-box; padding: 22px; border: 1px solid #e2d3b2; border-radius: 18px; background: #fffdf8; color: #14382d; overscroll-behavior: contain; }
+  #bill::backdrop { background: #06170fb8; }
+  #bill h2 { margin: 0 0 6px; font: 28px Georgia; }
+  #bill p { margin: 0 0 12px; padding: 0; background: none; color: #6b5a33; line-height: 1.45; }
+  #bill p.old { padding: 12px; border-radius: 8px; background: #ffedc2; color: #14382d; font-weight: 600; }
+  #bill label { display: grid; grid-template-columns: 26px 1fr; gap: 10px; padding: 12px 0; border-top: 1px solid #e6dac0; cursor: pointer; }
+  #bill label:has(input:not(:checked)) > span { opacity: .5; }
+  #bill input { width: 22px; height: 22px; margin: 0; accent-color: #14382d; }
+  #bill .line { display: flex; justify-content: space-between; gap: 14px; padding-top: 5px; }
+  #bill .total { padding: 14px 0 6px; border-top: 2px solid #14382d; }
+  #bill .total b { font: 30px Georgia; }
+  #bill small { color: #6b5a33; line-height: 1.45; }
+  #bill .foot { position: sticky; bottom: -22px; display: flex; gap: 10px; margin: 14px -22px -22px; padding: 14px 22px 18px; border-top: 1px solid #e6dac0; background: #fffdf8; }
+  #bill .foot .go { order: 0; flex: 2; background: #14382d; color: #fbf3e1; }
+  .call [data-bill] { padding: 0 14px; min-height: 46px; border: 1px solid #b68934; border-radius: 8px; background: #fffdf8; color: #14382d; font-weight: 600; }
+  #notice { position: fixed; z-index: 5; left: 50%; bottom: 22px; translate: -50%; display: flex; align-items: center; gap: 16px; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 10px 12px 10px 20px; border-radius: 14px; background: #14382d; color: #fbf3e1; font-weight: 600; box-shadow: 0 10px 30px #06170f66; }
+  #notice button { min-height: 44px; padding: 0 18px; border: 1px solid #f3d69b; border-radius: 10px; background: transparent; color: #f3d69b; font-weight: 700; }
+}
+@media screen and (max-width: 700px) {
+  .call [data-bill] { grid-area: 4 / 1 / 5 / 3; margin-top: 8px; }
+}

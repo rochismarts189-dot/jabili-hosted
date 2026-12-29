@@ -23,7 +23,7 @@ export class Live extends DurableObject {
 // Who hears about each successful action. Only the phones at that table need to look when its order moves.
 const news = {
   '/order': [['staff', 'orders']], '/call': [['staff', 'orders']],
-  '/advance': [['staff', 'orders'], ['guest', 'orders']], '/attend': [['staff', 'orders'], ['guest', 'orders']],
+  '/advance': [['staff', 'orders'], ['guest', 'orders']], '/attend': [['staff', 'orders'], ['guest', 'orders']], '/settle': [['staff', 'orders'], ['guest', 'orders']],
   '/intake': [['staff', 'orders'], ['guest', 'menu']], '/publish': [['guest', 'menu']], '/today': [['guest', 'menu']],
 };
 const hub = env => env.LIVE.get(env.LIVE.idFromName('jabili'), { locationHint: 'apac' });
@@ -32,6 +32,6 @@ export const join = (request, env, url) =>
     ? hub(env).fetch(request) : new Response('Not found', { status: 404 });
 export function spread(request, path, response, env, ctx) {
   if (request.method !== 'POST' || !response.ok || !news[path]) return;
-  const answer = ['/advance', '/attend'].includes(path) ? response.clone().json().catch(() => ({})) : Promise.resolve({});
+  const answer = ['/advance', '/attend', '/settle'].includes(path) ? response.clone().json().catch(() => ({})) : Promise.resolve({});
   ctx.waitUntil(answer.then(({ seat }) => hub(env).tell(news[path].map(([room, what]) => [room, room === 'guest' && seat ? what + ':' + seat : what]))).catch(() => {}));
 }

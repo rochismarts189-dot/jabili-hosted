@@ -13,6 +13,7 @@
     <link rel="apple-touch-icon" href="/icon-180.png" />
     <meta name="theme-color" content="#143b2e" />
     <script defer src="/alerts.js"></script>
+    <script defer src="/back.js"></script>
     <script defer src="/kitchen.js"></script>
     <script defer src="/kot.js"></script>
   </head>
@@ -63,10 +64,20 @@
       <button id="alertPrompt" hidden></button>
       <div id="calls" aria-label="Table requests" aria-live="polite"></div>
       <div id="seats" aria-label="Filter by table"></div>
+      <button id="tableBill" hidden></button>
       <div id="announce" aria-live="polite"></div>
       <div id="board"></div>
       <div class="service-summary" aria-label="Service totals"><div><span>To accept</span><b id="newTotal">0</b></div><div><span>Cooking now</span><b id="preparingTotal">0</b></div><div><span>Ready to serve</span><b id="readyTotal">0</b></div><div><span>Active tables</span><b id="tableTotal">0</b></div></div>
       <div class="service-workflow" aria-label="Order workflow"><div><b>New</b><span>Accept it and tell the kitchen</span></div><div><b>Preparing</b><span>Being cooked. Mark ready when done</span></div><div><b>Ready</b><span>Captain takes it to the table</span></div><div><b>Served</b><span>Confirm delivery to the table</span></div></div>
     </main>
+    <dialog id="bill" aria-labelledby="billTitle">
+      <h2 id="billTitle"></h2>
+      <p id="billNote" role="status"></p>
+      <div id="billOrders"></div>
+      <div class="total"><span>To pay</span> <b id="billTotal"></b></div>
+      <small>Phone orders only. Add taxes and anything ordered in person.</small>
+      <div class="foot"><button id="billClose">Close</button><button class="go" id="billPaid">Mark as paid</button></div>
+    </dialog>
+    <div id="notice" role="status" hidden></div>
   </body>
 </html>

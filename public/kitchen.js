@@ -82,7 +82,8 @@ function login(path) {
   calls = [];
   $("#calls").replaceChildren();
   version = "";
-  $("main").hidden = actions.hidden = true;
+  $("main").hidden = actions.hidden = $("#notice").hidden = true;
+  if ($("#bill").open) $("#bill").close();
   $("#auth").hidden = false;
   $("#board").replaceChildren();
 }
@@ -198,7 +199,7 @@ function render() {
   $("#calls").innerHTML = showing
     .map(
       (c) =>
-        `<div class="call${drawnCalls.has(callKey(c)) ? "" : " arriving"}"><strong>Table ${String(c.seat).padStart(2, "0")}</strong><span>${c.kind === "Bill" ? "Wants the bill" : "Needs a waiter"}</span><time data-time="${c.placed}"></time><button class="go" data-attend="${callKey(c)}">On my way</button></div>`,
+        `<div class="call${drawnCalls.has(callKey(c)) ? "" : " arriving"}"><strong>Table ${String(c.seat).padStart(2, "0")}</strong><span>${c.kind === "Bill" ? "Wants the bill" : "Needs a waiter"}</span><time data-time="${c.placed}"></time>${c.kind === "Bill" && owing(c.seat).length ? `<button data-bill="${c.seat}">See bill</button>` : ""}<button class="go" data-attend="${callKey(c)}">On my way</button></div>`,
     )
     .join("") + (calls.length > 5 ? `<button id="moreCalls" aria-expanded="${allCalls}">${allCalls ? "Show fewer requests" : `${calls.length - 4} more requests · Show all`}</button>` : "");
   drawnCalls = new Set(showing.map(callKey));
@@ -235,6 +236,11 @@ function render() {
       ? "New orders are hidden by this filter. Choose All tables and Active."
       : "");
   if (!captain) $("#intake").textContent = open ? "Pause orders" : "Resume orders";
+  const unpaid = seat ? owing(seat) : [];
+  $("#tableBill").hidden = !unpaid.length;
+  $("#tableBill").dataset.bill = seat;
+  $("#tableBill").textContent = `Table ${String(seat).padStart(2, "0")} bill · ${unpaid.length} ${unpaid.length === 1 ? "order" : "orders"} · ₹${sum(unpaid)}`;
+  if ($("#bill").open) drawBill();
   const before = places();
   $("#board").innerHTML =
     shown
@@ -243,7 +249,7 @@ function render() {
           mine = action && !(captain && t.state === "New" && !isDue(t));
         return `<article class="${t.state}" data-ticket="${t.id}"><div class="head"><div><span class="state">${t.state}</span><strong>Table ${String(t.seat).padStart(2, "0")}</strong></div><div class="right">#${t.id}<br>${action ? '<time data-time="' + t.placed + '"></time>' : new Date(t.updated).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</div></div>
  <div class="body">${t.items.map((i) => `<div class="item"><b>${i.qty}×</b><div>${esc(i.name)}${i.option ? " · " + esc(i.option) : ""}<small>${esc(i.category)} ${esc(i.sub)}</small></div></div>`).join("")}${t.note ? "<p><strong>Guest note</strong><br>" + esc(t.note) + "</p>" : ""}${action ? '<div class="total"><span>Total</span> <b>₹' + t.total + "</b></div>" : ""}</div>
- <div class="foot">${mine ? `${t.state !== "Ready" && (!captain || covering() || isLate(t)) ? '<button data-id="' + t.id + '" data-to="Declined">Decline</button>' : ""}<button class="go" data-id="${t.id}" data-to="${action[0]}">${action[1]}</button>` : "<small>" + (action ? "Waiting for the counter to accept" : t.state + " · ₹" + t.total) + "</small>"}${captain || t.state === "New" || !kot.on() ? "" : `<button class="kot" data-kot="${t.id}">${kot.label(t)}</button>`}</div></article>`;
+ <div class="foot">${mine ? `${t.state !== "Ready" && (!captain || covering() || isLate(t)) ? '<button data-id="' + t.id + '" data-to="Declined">Decline</button>' : ""}<button class="go" data-id="${t.id}" data-to="${action[0]}">${action[1]}</button>` : "<small>" + (action ? "Waiting for the counter to accept" : t.state + (t.paid ? " and paid" : "") + " · ₹" + t.total) + "</small>"}${t.state === "Served" && !t.paid && Date.now() + clock - t.updated < 29 * 60000 ? `<button data-id="${t.id}" data-to="Ready">Put back · not served yet</button>` : ""}${captain || t.state === "New" || !kot.on() ? "" : `<button class="kot" data-kot="${t.id}">${kot.label(t)}</button>`}</div></article>`;
       })
       .join("") ||
     '<div class="empty"><img width="120" height="88" src="/logo-dark.svg" alt="">' +
@@ -322,6 +328,7 @@ async function refresh() {
             ),
         ));
     if (!started) alerts.ready();
+    if (!online && /^No internet/.test(error.textContent)) error.textContent = "";
     started = true;
     online = true;
     $("#manage").hidden = result.role !== "manager";
@@ -361,7 +368,10 @@ async function refresh() {
   }
 }
 async function change(path, body, button) {
-  if (!online) return;
+  if (!online) {
+    error.textContent = "No internet connection, so that tap was not saved. Try again when it says Live.";
+    return;
+  }
   button.disabled = true;
   error.textContent = "";
   // Show the result at once, then confirm it. If the server refuses, the next check puts everything back.
@@ -397,6 +407,94 @@ async function change(path, body, button) {
     refresh();
   }
 }
+// One bill per table: every order that was not declined and not paid yet, whoever sent it.
+const owing = (n) => list.filter((t) => t.seat === n && t.state !== "Declined" && !t.paid);
+const sum = (tickets) => tickets.reduce((s, t) => s + Math.round(t.total * 100), 0) / 100;
+const sheet = $("#bill");
+let billSeat = 0,
+  left = new Set(), // Orders unticked by hand: they stay on the bill.
+  undoing;
+backCloses(sheet);
+const ticked = () => owing(billSeat).filter((t) => !left.has(t.id));
+function drawBill() {
+  const orders = owing(billSeat),
+    last = Math.max(...orders.map((t) => t.placed));
+  $("#billTitle").textContent = "Table " + String(billSeat).padStart(2, "0") + " bill";
+  // Nobody marked the last guests as paid: the new guests must not get their food on the bill.
+  const old = orders.some((t) => t.placed < last - 90 * 60000);
+  $("#billNote").classList.toggle("old", old);
+  $("#billNote").textContent = !orders.length
+    ? "Nothing to pay at this table."
+    : old
+      ? "Check the times: some orders are over 90 minutes older. Untick any that belong to earlier guests."
+      : captain ? "The counter takes the payment." : "Untick an order to leave it for later, for example when guests pay separately.";
+  $("#billOrders").innerHTML = orders
+    .map(
+      (t) =>
+        `<label data-order="${t.id}"><input type="checkbox"${left.has(t.id) ? "" : " checked"}><span><strong>#${t.id} · ${new Date(t.placed).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}${t.state === "Served" ? "" : " · " + t.state}</strong>${t.items.map((i) => `<span class="line"><span>${i.qty} × ${esc(i.name)}${i.option ? " · " + esc(i.option) : ""}</span><span>₹${Math.round(i.price * 100) * i.qty / 100}</span></span>`).join("")}</span></label>`,
+    )
+    .join("");
+  $("#billTotal").textContent = "₹" + sum(ticked());
+  if ($("#billPaid")) $("#billPaid").disabled = !ticked().length;
+}
+function openBill(n) {
+  billSeat = n;
+  left = new Set();
+  drawBill();
+  sheet.showModal();
+}
+$("#billOrders").onchange = (e) => {
+  const id = Number(e.target.closest("[data-order]").dataset.order);
+  if (e.target.checked) left.delete(id);
+  else left.add(id);
+  drawBill();
+};
+$("#billClose").onclick = () => sheet.close();
+function notice(text, undo) {
+  const box = $("#notice");
+  clearTimeout(undoing);
+  box.textContent = text;
+  if (undo) {
+    const b = document.createElement("button");
+    b.textContent = "Undo";
+    b.onclick = undo;
+    box.append(b);
+  }
+  box.hidden = false;
+  undoing = setTimeout(() => (box.hidden = true), 12000);
+}
+async function settle(n, ids, paid) {
+  await api("/settle", { seat: n, ids, paid });
+  epoch++;
+  list = list.map((t) => (ids.includes(t.id) ? { ...t, paid } : t));
+  render();
+  refresh();
+}
+if ($("#billPaid"))
+  $("#billPaid").onclick = async (e) => {
+    const n = billSeat,
+      orders = ticked(),
+      ids = orders.map((t) => t.id),
+      open = orders.filter((t) => t.state !== "Served").length,
+      button = e.currentTarget;
+    if (open && !confirm(`${open} of these orders ${open === 1 ? "is" : "are"} not served yet. Mark the bill as paid anyway?`)) return;
+    button.disabled = true;
+    try {
+      await settle(n, ids, true);
+      sheet.close();
+      notice(`Table ${String(n).padStart(2, "0")} · ₹${sum(orders)} paid`, async () => {
+        try {
+          await settle(n, ids, false);
+          notice("The bill is open again.");
+        } catch (e) {
+          notice(e.message);
+        }
+      });
+    } catch (e) {
+      $("#billNote").textContent = e.name === "AbortError" ? "No answer from the server. Check the bill again in a moment." : e.message;
+      button.disabled = false;
+    }
+  };
 if (!captain)
   $("#intake").onclick = (e) =>
     change("/intake", { open: !open }, e.currentTarget);
@@ -410,6 +508,7 @@ document.addEventListener("click", async (e) => {
   }
   const call = attend && calls.find((c) => callKey(c) === attend);
   if (call) change("/attend", call, b);
+  if (b.dataset.bill) openBill(Number(b.dataset.bill));
   if (view) {
     filter = view;
     render();
