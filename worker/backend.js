@@ -24,13 +24,17 @@ const initialized = new WeakMap();
 // These read everything they need in one database trip, and only fill an empty database when they find one.
 const quick = new Set(['/menu','/changes','/order','/track','/call','/calls','/queue','/advance']);
 const popularity = new WeakMap();
-// Dishes guests really ordered: on at least 3 separate tickets in 30 days. Recounted every 10 minutes.
+// Dishes guests really ordered: on at least 3 separate tickets in 30 days. Recounted every 6 hours and shared by every server,
+// because counting reads a month of orders.
 async function popularDishes(db) {
   let known = popularity.get(db);
   if (!known || known.at < Date.now() - 600000) {
     try {
+      const shared = JSON.parse((await db.prepare("SELECT value FROM settings WHERE name='popular'").first().catch(() => null))?.value || 'null');
+      if (shared?.at > Date.now() - 6*3600000) { popularity.set(db, { at: Date.now(), list: shared.list }); return shared.list; }
       const list = (await db.prepare("SELECT json_extract(i.value,'$.name') AS name, json_extract(i.value,'$.category') AS category, COUNT(DISTINCT t.id) AS n FROM tickets t, json_each(t.items) i WHERE t.placed>? AND t.state<>'Declined' GROUP BY 1,2 HAVING n>=3 ORDER BY n DESC,1 LIMIT 8").bind(Date.now()-30*86400000).all()).results;
       known = { at: Date.now(), list };
+      await db.prepare("INSERT INTO settings(name,value) VALUES('popular',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value").bind(JSON.stringify(known)).run().catch(() => {});
     } catch (e) { console.error('Popular dishes unavailable', e?.message); known = { at: Date.now(), list: [] }; }
     popularity.set(db, known);
   }
@@ -234,8 +238,8 @@ export async function handleAPI(request, env) {
       const now=Date.now(), watching=url.searchParams.get('view')!=='captain';
       const seen=sql('UPDATE service SET last_kitchen=? WHERE id=1 AND last_kitchen<? AND ?=1 AND '+signedIn+cashier,now,now-10000,Number(watching),...pass);
       const here=sql('UPDATE service SET last_staff=? WHERE id=1 AND last_staff<? AND '+signedIn+')',now,now-10000,...pass);
-      // Orders nobody closed yesterday do not come back today.
-      const live=sql("SELECT * FROM tickets WHERE (state IN ('New','Preparing','Ready') AND placed>?) OR updated>? ORDER BY placed,id",now-16*3600000,now-12*3600000);
+      // Orders nobody closed yesterday do not come back today. The + keeps the database from reading every order ever taken.
+      const live=sql("SELECT * FROM tickets WHERE (state IN ('New','Preparing','Ready') AND placed>?) OR updated>? ORDER BY +placed,id",now-16*3600000,now-12*3600000);
       const read=()=>together(who,seen,here,live,sql('SELECT * FROM service WHERE id=1'));
       // Orders must keep flowing even if the calls table has not been created yet.
       let [[[valid],,,tickets,[service]],calls]=await Promise.all([read(),all('SELECT seat,kind,placed FROM calls WHERE done IS NULL AND placed>? ORDER BY placed',now-3*3600000).catch(()=>[])]);
@@ -249,10 +253,10 @@ export async function handleAPI(request, env) {
       // and to the captain while the counter page is closed or when a new order has waited two minutes.
       const serving=['Ready','Served'].includes(b.to);
       const away=Date.now()-present, deciding=" AND (role<>'captain' OR (SELECT last_kitchen FROM service WHERE id=1)<? OR (state='New' AND placed<?)))", late=Date.now()-120000;
-      const [valid,desk,changed]=await db.batch([who,sql('SELECT last_kitchen,(SELECT placed FROM tickets WHERE id=?) AS placed FROM service WHERE id=1',b.id),sql('UPDATE tickets SET state=?,updated=? WHERE id=? AND state=? AND '+signedIn+(serving?')':deciding),b.to,Date.now(),b.id,b.from,...pass,...(serving?[]:[away,late]))]);
+      const [valid,desk,changed]=await db.batch([who,sql('SELECT last_kitchen,(SELECT placed FROM tickets WHERE id=?) AS placed,(SELECT seat FROM tickets WHERE id=?) AS seat FROM service WHERE id=1',b.id,b.id),sql('UPDATE tickets SET state=?,updated=? WHERE id=? AND state=? AND '+signedIn+(serving?')':deciding),b.to,Date.now(),b.id,b.from,...pass,...(serving?[]:[away,late]))]);
       if(!valid.results.length) return send({error:'Sign in to continue'},401);
       if(!serving&&valid.results[0].role==='captain'&&desk.results[0]?.last_kitchen>=away&&!(b.from==='New'&&desk.results[0].placed<late)) return send({error:'Ask the counter to accept or decline orders.'},403);
-      return changed.meta.changes ? send({ok:true}) : send({error:'This ticket has already changed.'},409);
+      return changed.meta.changes ? send({ok:true,seat:desk.results[0]?.seat}) : send({error:'This ticket has already changed.'},409);
     }
     if(!staff) return send({error:'Sign in to continue'},401);
     if(path==='/alerts') {
@@ -275,7 +279,7 @@ export async function handleAPI(request, env) {
     if(post && path==='/attend') {
       const b=await json(); if(!Number.isInteger(b.seat)||!['Waiter','Bill'].includes(b.kind)||!Number.isSafeInteger(b.placed)) fail('Invalid action');
       const changed=await run('UPDATE calls SET done=? WHERE seat=? AND kind=? AND placed=? AND done IS NULL',Date.now(),b.seat,b.kind,b.placed);
-      return changed.meta.changes ? send({ok:true}) : send({error:'Someone has already attended this table.'},409);
+      return changed.meta.changes ? send({ok:true,seat:b.seat}) : send({error:'Someone has already attended this table.'},409);
     }
     if(!manager) return send({error:'Manager access required'},403);
     if(path==='/logins') {

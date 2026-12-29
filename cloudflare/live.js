@@ -20,7 +20,7 @@ export class Live extends DurableObject {
   webSocketClose(socket) { try { socket.close(); } catch {} }
 }
 
-// Who hears about each successful action.
+// Who hears about each successful action. Only the phones at that table need to look when its order moves.
 const news = {
   '/order': [['staff', 'orders']], '/call': [['staff', 'orders']],
   '/advance': [['staff', 'orders'], ['guest', 'orders']], '/attend': [['staff', 'orders'], ['guest', 'orders']],
@@ -31,5 +31,7 @@ export const join = (request, env, url) =>
   request.headers.get('Upgrade') === 'websocket' && request.headers.get('Origin') === url.origin
     ? hub(env).fetch(request) : new Response('Not found', { status: 404 });
 export function spread(request, path, response, env, ctx) {
-  if (request.method === 'POST' && response.ok && news[path]) ctx.waitUntil(hub(env).tell(news[path]).catch(() => {}));
+  if (request.method !== 'POST' || !response.ok || !news[path]) return;
+  const answer = ['/advance', '/attend'].includes(path) ? response.clone().json().catch(() => ({})) : Promise.resolve({});
+  ctx.waitUntil(answer.then(({ seat }) => hub(env).tell(news[path].map(([room, what]) => [room, room === 'guest' && seat ? what + ':' + seat : what]))).catch(() => {}));
 }

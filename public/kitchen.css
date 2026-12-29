@@ -334,6 +334,7 @@ h1 { font-size: 32px; margin: 4px 0 12px; }
 /* Table requests */
 #calls { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 10px; }
 #calls:not(:empty) { margin-bottom: 12px; }
+#moreCalls { grid-column: 1 / -1; min-height: 46px; border: 1px solid #d0ad68; border-radius: 10px; background: #fff6e0; color: #14382d; font-weight: 600; }
 .call { display: flex; align-items: center; gap: 14px; padding: 10px 10px 10px 16px; border: 1px solid #d0ad68; border-left: 6px solid #b68934; border-radius: 10px; background: #fff6e0; }
 .call strong { font: 22px Georgia; white-space: nowrap; }
 .call span { flex: 1; font-weight: 600; }
@@ -478,7 +479,7 @@ button, a, summary { touch-action: manipulation; -webkit-tap-highlight-color: tr
   .desk button:active:not(:disabled) { transform: scale(.965); }
   .desk .fresh { position: relative; }
   .desk .fresh::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 3px #d9a441, inset 0 0 34px #f3d69b; opacity: 0; animation: arrive 1.1s ease-out 3; }
-  .desk .call { animation: callIn .3s cubic-bezier(.2, 1.3, .4, 1); }
+  .desk .call.arriving { animation: callIn .3s cubic-bezier(.2, 1.3, .4, 1); }
 }
 @keyframes arrive { 30% { opacity: 1; } }
 @keyframes callIn { from { opacity: 0; transform: translateX(-16px); } }

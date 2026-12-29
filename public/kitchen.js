@@ -23,6 +23,8 @@ let list = [],
   again = false,
   moving = new Map(), // Taps already shown here that the server has not confirmed yet.
   attended = new Set(),
+  allCalls = false, // Whether every table request is shown, or just the first few.
+  drawnCalls = new Set(),
   epoch = 0;
 const next = {
   New: ["Preparing", "Accept order"],
@@ -191,12 +193,15 @@ function render() {
   for (const [id, state] of [["newTotal", "New"], ["preparingTotal", "Preparing"], ["readyTotal", "Ready"]])
     $("#" + id).textContent = active.filter(t => t.state === state).length;
   const waiting = active.filter((t) => t.state === "New").length;
-  $("#calls").innerHTML = calls
+  // When many tables ask at once, the ones waiting longest show first, so orders stay in view.
+  const showing = allCalls || calls.length <= 5 ? calls : calls.slice(0, 4);
+  $("#calls").innerHTML = showing
     .map(
       (c) =>
-        `<div class="call"><strong>Table ${String(c.seat).padStart(2, "0")}</strong><span>${c.kind === "Bill" ? "Wants the bill" : "Needs a waiter"}</span><time data-time="${c.placed}"></time><button class="go" data-attend="${callKey(c)}">On my way</button></div>`,
+        `<div class="call${drawnCalls.has(callKey(c)) ? "" : " arriving"}"><strong>Table ${String(c.seat).padStart(2, "0")}</strong><span>${c.kind === "Bill" ? "Wants the bill" : "Needs a waiter"}</span><time data-time="${c.placed}"></time><button class="go" data-attend="${callKey(c)}">On my way</button></div>`,
     )
-    .join("");
+    .join("") + (calls.length > 5 ? `<button id="moreCalls" aria-expanded="${allCalls}">${allCalls ? "Show fewer requests" : `${calls.length - 4} more requests · Show all`}</button>` : "");
+  drawnCalls = new Set(showing.map(callKey));
   const attention = active.filter(isDue).length + calls.length;
   document.title = (attention ? "(" + attention + " new) " : "") + pageTitle;
   $("#tableTotal").textContent = new Set(active.map(t => t.seat)).size;
@@ -399,6 +404,10 @@ document.addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   const { view, seat: s, id, to, attend } = b.dataset;
+  if (b.id === "moreCalls") {
+    allCalls = !allCalls;
+    render();
+  }
   const call = attend && calls.find((c) => callKey(c) === attend);
   if (call) change("/attend", call, b);
   if (view) {

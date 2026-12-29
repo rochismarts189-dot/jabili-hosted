@@ -12,8 +12,9 @@ sqlite.exec(readFileSync(new URL('./drizzle/0005_staff_logins.sql',import.meta.u
 sqlite.exec(readFileSync(new URL('./drizzle/0006_alerts.sql',import.meta.url),'utf8').replaceAll('--> statement-breakpoint',''));
 const callsTable=readFileSync(new URL('./drizzle/0002_calls.sql',import.meta.url),'utf8');
 let trips=0;
+const used=new Set();
 class Statement {
-  constructor(sql,args=[]) { this.sql=sql;this.args=args; }
+  constructor(sql,args=[]) { this.sql=sql;this.args=args;used.add(sql); }
   bind(...args) { return new Statement(this.sql,args); }
   async first() { trips++; return sqlite.prepare(this.sql).get(...this.args)||null; }
   async all() { trips++; return {results:sqlite.prepare(this.sql).all(...this.args)}; }
@@ -162,12 +163,13 @@ assert.ok((await call('/call',{token,kind:'Bill'})).data.calls.find(c=>c.kind===
 sqlite.prepare("INSERT INTO tickets(seat,proof,stamp,items,total,note,state,placed,updated) VALUES(1,'old','x','[]',1,'','New',?,?)").run(Date.now()-20*3600000,Date.now()-20*3600000);
 assert.ok(!(await call('/queue',undefined,counter)).data.tickets.some(t=>t.items.length===0)); sqlite.prepare("DELETE FROM tickets WHERE proof='old'").run();
 // Popular dishes come from real tickets only
-const freshCache=()=>{env.DB={...env.DB};};
+const newServer=()=>{env.DB={...env.DB};}, freshCache=()=>{newServer();sqlite.prepare("DELETE FROM settings WHERE name='popular'").run();};
 assert.deepEqual((await call('/menu')).data.popular,[]);
 const copy=sqlite.prepare("INSERT INTO tickets(seat,proof,stamp,items,total,note,state,placed,updated) SELECT seat,?,stamp,items,total,note,?,placed,updated FROM tickets WHERE id=?");
 copy.run('p1','Served',created.data.id); copy.run('p2','Declined',created.data.id); freshCache();
 assert.deepEqual((await call('/menu')).data.popular,[],'Two served tickets and a declined one are not enough');
-copy.run('p3','Served',created.data.id); freshCache();
+copy.run('p3','Served',created.data.id); newServer();
+assert.deepEqual((await call('/menu')).data.popular,[],'Another server uses the shared count'); freshCache();
 assert.deepEqual((await call('/menu')).data.popular,[d.id]);
 sqlite.prepare("DELETE FROM tickets WHERE proof LIKE 'p_'").run();
 const beforeVersion=(await call('/changes')).data.version;
@@ -233,5 +235,10 @@ for(let i=0;i<8;i++) assert.equal((await call('/login',{password:'wrong'},'',{'C
 assert.equal((await call('/login',{password:'wrong'},'',{'CF-Connecting-IP':'test-rate-source'})).r.status,429);
 assert.equal(sqlite.prepare('SELECT count(*) AS n FROM tickets').get().n,2);
 assert.ok(!sqlite.prepare('SELECT token FROM sessions').get().token.includes(counter.split('=')[1]),'Session cookie stored as hash');
+// Reading every order ever taken would use up the host's daily allowance after some weeks.
+sqlite.exec('CREATE INDEX IF NOT EXISTS tickets_placed ON tickets(placed)'); // The upgrade above rebuilt the table; real databases apply 0006 last.
+const slow=[...used].filter(s=>/\btickets\b/.test(s)&&!/count\(\*\) AS n FROM tickets$/i.test(s)&&sqlite.prepare('EXPLAIN QUERY PLAN '+s).all(...Array(s.split('?').length-1).fill(1)).some(p=>/^SCAN (tickets|t)\b/.test(p.detail)));
+assert.ok([...used].some(s=>/\+placed,id/.test(s))); assert.deepEqual(slow,[],'No request reads the whole order history');
+assert.ok(JSON.parse(sqlite.prepare("SELECT value FROM settings WHERE name='popular'").get().value).at,'Popular dishes are counted once and shared');
 console.log('Cloud API passed: manager, counter and captain logins, unpublished draft, price validation, signed tables, idempotent orders, kitchen presence, transitions, daily availability, expiry, sessions, table count and rate limiting.');
 sqlite.close();

@@ -554,14 +554,17 @@ function restore(data) {
     $("#callStaff").hidden = false;
     askStaff("/calls").catch(() => {});
     // Changes arrive at once. The timer is for when the connection is down.
-    const link = live("guest", (what) => {
-      if (what !== "menu") poll();
-      if (what !== "orders") checkMenu();
+    link = live("guest", (what) => {
+      const [news, table] = what.split(":");
+      if (news !== "menu" && (!table || +table === seat)) poll();
+      if (news !== "orders") checkMenu();
     });
     poll();
     let asked = Date.now();
     setInterval(() => {
-      if (link.up && Date.now() - asked < 20000) return;
+      // An order nobody has accepted yet is checked more often, to tell the guest when to speak to staff.
+      const waiting = historyList.some((t) => t.state === "New") || calls.some((c) => !c.done);
+      if (link.up && Date.now() - asked < (waiting ? 20000 : 60000)) return;
       asked = Date.now();
       poll();
     }, 4000);
@@ -938,7 +941,8 @@ $("#callStaff").onclick = serviceSheet;
 
 let checking = false,
   pollAgain = false,
-  checkMenu = () => {};
+  checkMenu = () => {},
+  link;
 async function poll() {
   if (checking) return (pollAgain = true);
   if (document.hidden) return;
@@ -1161,7 +1165,7 @@ document.addEventListener(
       };
       // At a table, menu changes are announced. This is the slower safety check.
       setInterval(() => {
-        if (Date.now() - lastCheck > (seat && intakeOpen ? 40000 : 11000)) checkMenu();
+        if (Date.now() - lastCheck > (seat && intakeOpen ? (link?.up ? 120000 : 40000) : 11000)) checkMenu();
       }, 12000);
       document.addEventListener("visibilitychange", checkMenu);
       window.addEventListener("online", checkMenu);
