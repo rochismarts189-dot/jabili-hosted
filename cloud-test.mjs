@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { handleAPI } from './worker/backend.js';
-import { ring } from './worker/alerts.js';
+import { firstToNotice, ring } from './worker/alerts.js';
 import { handleDataBridge } from './worker/data-bridge.js';
 
 // Execute the real Worker API against SQLite through D1's asynchronous interface.
@@ -73,6 +73,7 @@ assert.equal((await call('/publish',{rows:draft.rows,rev:draft.rev,confirmed:fal
 assert.equal((await call('/save',{rows:[{...draft.rows[0],price:-1}],rev:draft.rev},manager)).r.status,400);
 assert.equal((await call('/publish',{rows:draft.rows,rev:draft.rev,confirmed:true},manager)).data.rev,2);
 assert.equal((await call('/save',{rows:draft.rows,rev:1},manager)).r.status,409);
+for(const rev of [undefined,null,'1',{},1.5]) for(const path of ['/save','/publish']) assert.equal((await call(path,{rows:draft.rows,rev,confirmed:true},manager)).r.status,400,'A menu without its version number is refused');
 const token=new URL(draft.links[0]).searchParams.get('t');
 assert.equal((await call('/menu?t='+token)).data.seat,1);
 assert.equal((await call('/menu?t=1.forged')).data.seat,undefined);
@@ -251,6 +252,10 @@ for(let i=0;i<8;i++) assert.equal((await call('/login',{password:'wrong'},'',{'C
 assert.equal((await call('/login',{password:'wrong'},'',{'CF-Connecting-IP':'test-rate-source'})).r.status,429);
 // Guesses sent at the same moment, or from many addresses of one IPv6 connection, share the same limit.
 const guesses=async address=>(await Promise.all(Array.from({length:40},(_,i)=>call('/login',{password:'wrong'+i},'',{'CF-Connecting-IP':address(i)})))).filter(l=>l.r.status===401).length;
+// A device that signed in before is not locked out by someone guessing on the same Wi-Fi. A made-up device is.
+const wifi={'CF-Connecting-IP':'198.51.100.8'}, welcomed=(await call('/login',{password:env.ADMIN_PASSWORD},'',wifi)).r.headers.getSetCookie(), device=welcomed.find(c=>c.startsWith('jabili_device=')).split(';')[0];
+assert.equal(await guesses(()=>'198.51.100.8'),8); assert.equal((await call('/login',{password:env.ADMIN_PASSWORD},'',wifi)).r.status,429); assert.equal((await call('/login',{password:env.ADMIN_PASSWORD},'jabili_device='+'a'.repeat(32)+'.'+'b'.repeat(64),wifi)).r.status,429);
+assert.equal((await call('/login',{password:env.ADMIN_PASSWORD},device,wifi)).r.status,200); for(let i=0;i<8;i++) await call('/login',{password:'wrong'},device,wifi); assert.equal((await call('/login',{password:env.ADMIN_PASSWORD},device,wifi)).r.status,429,'A known device has a limit too');
 assert.equal(await guesses(()=>'198.51.100.7'),8); assert.equal(await guesses(i=>'2001:db8:1:2::'+i),8); assert.equal(await guesses(i=>'2001:db8::'+(i+1).toString(16)+':1:2:3'),8);
 assert.equal(sqlite.prepare('SELECT count(*) AS n FROM tickets').get().n,2);
 assert.ok(!sqlite.prepare('SELECT token FROM sessions').get().token.includes(counter.split('=')[1]),'Session cookie stored as hash');

@@ -26,7 +26,9 @@ const routes = new Set(['/healthz','/session','/login','/logins','/logout','/men
 const workday = 16 * 3600;
 // A screen counts as open while it keeps asking for orders. Ordering stays open for hours after that,
 // because alerts, the captain and the guest's own page cover for a closed counter.
-const present = 45000, serviceHours = 6 * 3600000;
+const present = 45000, serviceHours = 6 * 3600000, patience = 120000;
+// Tells cloudflare/index.js that a new order has waited too long, so it can ring the captain.
+const overdue = (tickets, now) => { const ids = tickets.filter(t => t.state === 'New' && t.placed < now - patience).map(t => t.id); return ids.length ? { 'X-Late': String(Math.max(...ids)) } : {}; };
 const initialized = new WeakMap();
 // These read everything they need in one database trip, and only fill an empty database when they find one.
 const quick = new Set(['/menu','/changes','/order','/track','/call','/calls','/queue','/advance']);
@@ -120,7 +122,10 @@ export async function handleAPI(request, env) {
     const matching = async (password, logins) => { for (const l of logins) if (await seal(l.role, l.salt, password) === l.secret) return l.role; return null; };
     if (post && path === '/login') {
       if (!env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.length < minimum) return send({ error: 'Staff access has not been configured.' }, 503);
-      const source = await hash(visitor(request.headers.get('CF-Connecting-IP') || request.headers.get('X-Real-IP') || 'unknown'));
+      // A device that has signed in before has its own limit, so someone guessing on the restaurant Wi-Fi cannot lock the staff out.
+      const [, device, proof] = request.headers.get('Cookie')?.match(/(?:^|;\s*)jabili_device=([a-f0-9]{32})\.([a-f0-9]{64})(?:;|$)/) || [];
+      const known = device && await seal('device', device, '') === proof;
+      const source = await hash(known ? 'device/' + device : visitor(request.headers.get('CF-Connecting-IP') || request.headers.get('X-Real-IP') || 'unknown'));
       const now = Date.now(), attempt = await first('SELECT count,started FROM login_attempts WHERE source=?', source);
       if (attempt && attempt.started > now - 60000 && attempt.count >= 8) return send({ error: 'Try again in one minute' }, 429);
       const password = String((await json()).password || '');
@@ -132,7 +137,10 @@ export async function handleAPI(request, env) {
       if (!signedRole) return send({ error: 'Incorrect password' }, 401);
       const id = random();
       await db.batch([db.prepare('DELETE FROM login_attempts WHERE source=? OR started<?').bind(source,now-60000),db.prepare('DELETE FROM sessions WHERE expires<?').bind(now),db.prepare('INSERT INTO sessions(token,role,expires) VALUES(?,?,?)').bind(await hash(id), signedRole, now+workday*1000)]);
-      return send({ ok: true, role: signedRole },200,{ 'Set-Cookie': `jabili=${id}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${workday}` });
+      const welcome = send({ ok: true, role: signedRole },200,{ 'Set-Cookie': `jabili=${id}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${workday}` });
+      const mine = known ? device : random(16), signature = await seal('device', mine, '').catch(() => null);
+      if (signature) welcome.headers.append('Set-Cookie', `jabili_device=${mine}.${signature}; Path=/login; HttpOnly; Secure; SameSite=Strict; Max-Age=31536000`);
+      return welcome;
     }
     if (post && path === '/logout') {
       if (token) await run('DELETE FROM sessions WHERE token=?', await hash(token));
@@ -189,7 +197,7 @@ export async function handleAPI(request, env) {
       const { menu, off, service, rest:[[existing]] }=await load(path==='/track'?'id':'live',sent);
       if(seat>service.seats) return send({error:'Scan the code on your table.'},403);
       const answer=ticket=>({...cleanTicket(ticket),seen:watched(service),now});
-      if(path==='/track') return existing ? send(answer(existing)) : send({error:'No order found'},404);
+      if(path==='/track') return existing ? send(answer(existing),200,overdue([existing],now)) : send({error:'No order found'},404);
       const stamp=await hash(JSON.stringify([b.items,b.note]));
       if(existing) return existing.stamp===stamp ? send(answer(existing)) : send({error:'Order already sent. Check its status.'},409);
       if(!isOpen(service)) return send({error:'Ordering is paused. Please speak to staff.'},409);
@@ -253,14 +261,14 @@ export async function handleAPI(request, env) {
       let [[[valid],,,tickets,[service]],calls]=await Promise.all([read(),all('SELECT seat,kind,placed FROM calls WHERE done IS NULL AND placed>? ORDER BY placed',now-3*3600000).catch(()=>[])]);
       if(!valid) return send({error:'Sign in to continue'},401);
       if(!service) { await prepare(); [,,,tickets,[service]]=await read(); }
-      return send({role:valid.role,open:isOpen(service),counter:service.last_kitchen>now-present,seats:service.seats ?? 10,tickets:tickets.map(t=>({...cleanTicket(t),paid:!!t.paid})),calls,now});
+      return send({role:valid.role,open:isOpen(service),counter:service.last_kitchen>now-present,seats:service.seats ?? 10,tickets:tickets.map(t=>({...cleanTicket(t),paid:!!t.paid})),calls,now},200,overdue(tickets,now));
     }
     if(post && path==='/advance' && token) {
       const b=await json(); if(!Number.isSafeInteger(b.id)||!Object.hasOwn(transitions,b.from)||!transitions[b.from].includes(b.to)) fail('Invalid action');
       // The captain can mark food ready and served. Accepting and declining belong to the counter and the manager,
       // and to the captain while the counter page is closed or when a new order has waited two minutes.
       const serving=['Ready','Served'].includes(b.to);
-      const away=Date.now()-present, deciding=" AND (role<>'captain' OR (SELECT last_kitchen FROM service WHERE id=1)<? OR (state='New' AND placed<?)))", late=Date.now()-120000;
+      const away=Date.now()-present, deciding=" AND (role<>'captain' OR (SELECT last_kitchen FROM service WHERE id=1)<? OR (state='New' AND placed<?)))", late=Date.now()-patience;
       const [valid,desk,changed]=await db.batch([who,sql('SELECT last_kitchen,(SELECT placed FROM tickets WHERE id=?) AS placed,(SELECT seat FROM tickets WHERE id=?) AS seat FROM service WHERE id=1',b.id,b.id),sql("UPDATE tickets SET state=?,updated=? WHERE id=? AND state=? AND (state<>'Served' OR updated>?) AND "+signedIn+(serving?')':deciding),b.to,Date.now(),b.id,b.from,Date.now()-30*60000,...pass,...(serving?[]:[away,late]))]);
       if(!valid.results.length) return send({error:'Sign in to continue'},401);
       if(!serving&&valid.results[0].role==='captain'&&desk.results[0]?.last_kitchen>=away&&!(b.from==='New'&&desk.results[0].placed<late)) return send({error:'Ask the counter to accept or decline orders.'},403);
@@ -275,9 +283,9 @@ export async function handleAPI(request, env) {
       }
       if(url.searchParams.has('key')) return send({key:(await signingKey(db)).open});
       // What a woken device shows. Asking for it does not count as watching the orders.
-      const now=Date.now(),[tickets,calls,[desk]]=await together(sql("SELECT id,seat,state FROM tickets WHERE state IN ('New','Ready') AND placed>? ORDER BY updated DESC",now-16*3600000),sql('SELECT seat,kind FROM calls WHERE done IS NULL AND placed>? ORDER BY placed DESC',now-3*3600000),sql('SELECT last_kitchen FROM service WHERE id=1'));
+      const now=Date.now(),[tickets,calls,[desk]]=await together(sql("SELECT id,seat,state,placed FROM tickets WHERE state IN ('New','Ready') AND placed>? ORDER BY updated DESC",now-16*3600000),sql('SELECT seat,kind FROM calls WHERE done IS NULL AND placed>? ORDER BY placed DESC',now-3*3600000),sql('SELECT last_kitchen FROM service WHERE id=1'));
       const tables=list=>[...new Set(list.map(t=>t.seat))].slice(0,6).join(', '), lines=[], decides=role!=='captain'||desk.last_kitchen<now-present;
-      const fresh=decides?tickets.filter(t=>t.state==='New'):[], ready=role==='captain'?tickets.filter(t=>t.state==='Ready'):[];
+      const fresh=tickets.filter(t=>t.state==='New'&&(decides||t.placed<now-patience)), ready=role==='captain'?tickets.filter(t=>t.state==='Ready'):[];
       if(fresh.length) lines.push('New order · Table '+tables(fresh));
       if(ready.length) lines.push('Ready to serve · Table '+tables(ready));
       for(const [kind,text] of [['Waiter','Needs a waiter'],['Bill','Wants the bill']]) { const asking=calls.filter(c=>c.kind===kind); if(asking.length) lines.push(text+' · Table '+tables(asking)); }
@@ -329,7 +337,8 @@ export async function handleAPI(request, env) {
     if(!post && path==='/links') { const menu=await getMenu(); return send({links:await tableLinks(),origin,lan:false,live:!!menu.live}); }
     if(!post && path==='/draft') { const menu=await getMenu(); return send({rows:JSON.parse(menu.draft),rev:menu.rev,origin,links:await tableLinks(),local:false,published:!!menu.live}); }
     if(post && ['/save','/publish'].includes(path)) {
-      const {rows,rev,confirmed}=await json(), data=JSON.stringify(validate(rows)),menu=await getMenu();
+      const {rows,rev,confirmed}=await json(); if(!Number.isSafeInteger(rev)) fail('Reload the page before saving.');
+      const data=JSON.stringify(validate(rows)),menu=await getMenu();
       if(path==='/publish'&&(!confirmed||data!==menu.draft)) return send({error:'Save and review the draft first'},400);
       const field=path==='/save'?'draft':'live';
       const changed=await run(`UPDATE menu SET ${field}=?,rev=rev+1 WHERE id=1 AND rev=?`,data,rev);

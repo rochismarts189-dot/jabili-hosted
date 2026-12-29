@@ -189,7 +189,25 @@ function tick() {
           ) + " min"),
     );
 }
-function render() {
+// Drawing the board again replaces its buttons. This keeps the keyboard on the same one.
+function keepFocus(draw) {
+  const e = document.activeElement,
+    d = e?.dataset || {},
+    ticket = e?.closest?.("article")?.dataset.ticket,
+    same = e?.closest?.("#billOrders")
+      ? `[data-order="${e.closest("[data-order]").dataset.order}"] input`
+      : e?.id === "moreCalls"
+        ? "#moreCalls"
+        : Object.entries(d).map(([k, v]) => `[data-${k}="${CSS.escape(v)}"]`).join("");
+  draw();
+  if (!e || e.isConnected || e === document.body) return;
+  const again = same && $(same);
+  if (again) return again.focus({ preventScroll: true });
+  // The order moved on. Focus the order, not its next button, so a second press cannot skip a step.
+  if (ticket) $(`#board [data-ticket="${ticket}"]`)?.focus({ preventScroll: true });
+}
+const render = () => keepFocus(drawBoard);
+function drawBoard() {
   const active = list.filter((t) => next[t.state]);
   for (const [id, state] of [["newTotal", "New"], ["preparingTotal", "Preparing"], ["readyTotal", "Ready"]])
     $("#" + id).textContent = active.filter(t => t.state === state).length;
@@ -249,7 +267,7 @@ function render() {
       .map((t) => {
         const action = next[t.state],
           mine = action && !(captain && t.state === "New" && !isDue(t));
-        return `<article class="${t.state}" data-ticket="${t.id}"><div class="head"><div><span class="state">${t.state}</span><strong>Table ${String(t.seat).padStart(2, "0")}</strong></div><div class="right">#${t.id}<br>${action ? '<time data-time="' + t.placed + '"></time>' : new Date(t.updated).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })}</div></div>
+        return `<article tabindex="-1" class="${t.state}" data-ticket="${t.id}"><div class="head"><div><span class="state">${t.state}</span><strong>Table ${String(t.seat).padStart(2, "0")}</strong></div><div class="right">#${t.id}<br>${action ? '<time data-time="' + t.placed + '"></time>' : new Date(t.updated).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })}</div></div>
  <div class="body">${t.items.map((i) => `<div class="item"><b>${i.qty}×</b><div>${esc(i.name)}${i.option ? " · " + esc(i.option) : ""}<small>${esc(i.category)} ${esc(i.sub)}</small></div></div>`).join("")}${t.note ? "<p><strong>Guest note</strong><br>" + esc(t.note) + "</p>" : ""}${action ? '<div class="total"><span>Total</span> <b>₹' + t.total + "</b></div>" : ""}</div>
  <div class="foot">${mine ? `${t.state !== "Ready" && (!captain || covering() || isLate(t)) ? '<button data-id="' + t.id + '" data-to="Declined">Decline</button>' : ""}<button class="go" data-id="${t.id}" data-to="${action[0]}">${action[1]}</button>` : "<small>" + (action ? "Waiting for the counter to accept" : t.state + (t.paid ? " and paid" : "") + " · ₹" + t.total) + "</small>"}${t.state === "Served" && !t.paid && Date.now() + clock - t.updated < 29 * 60000 ? `<button data-id="${t.id}" data-to="Ready">Put back · not served yet</button>` : ""}${captain || t.state === "New" || !kot.on() ? "" : `<button class="kot" data-kot="${t.id}">${kot.label(t)}</button>`}</div></article>`;
       })
@@ -420,7 +438,8 @@ let billSeat = 0,
   undoing;
 backCloses(sheet);
 const ticked = () => owing(billSeat).filter((t) => !left.has(t.id));
-function drawBill() {
+const drawBill = () => keepFocus(fillBill);
+function fillBill() {
   const orders = owing(billSeat),
     last = Math.max(...orders.map((t) => t.placed));
   // An order arriving now must not change the amount the guest was just told, or be marked paid unseen.

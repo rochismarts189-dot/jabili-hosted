@@ -31,7 +31,10 @@ const wanted = {
   order: "(s.role<>'captain' OR (SELECT last_kitchen FROM service WHERE id=1)<?)",
   call: '?>0',
   ready: "(s.role='captain' AND ?>0)",
+  late: "(s.role='captain' AND ?>0)", // The counter page is open, but nobody has accepted the order for two minutes.
 };
+// Many screens notice the same late order. Only the first one rings.
+export const firstToNotice = async (db, id) => (await db.prepare("INSERT INTO settings(name,value) VALUES('late_order',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value WHERE CAST(settings.value AS INTEGER)<?").bind(String(id), id).run()).meta.changes > 0;
 export async function ring(db, kind, origin) {
   const now = Date.now();
   const { results } = await db.prepare(`SELECT a.endpoint FROM alerts a JOIN sessions s ON s.token=a.token WHERE s.expires>? AND ${wanted[kind]} ORDER BY a.added DESC LIMIT 20`).bind(now, now - 45000).all();

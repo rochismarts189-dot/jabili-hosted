@@ -80,6 +80,8 @@ async function load() {
     qr();
     msg("");
     showLogins(await api("/logins"), true);
+    // A link such as /admin#availability opens that section.
+    if (location.hash) [...document.querySelectorAll(".workspace-nav a")].find((a) => a.hash === location.hash)?.click();
   } catch (err) {
     $("signin").hidden = false;
     if (err.message !== "Sign in to continue") msg(err.message);
@@ -99,8 +101,8 @@ $("signin").onsubmit = async (e) => {
 };
 $("out").onclick = async () => {
   if (dirty && !confirm("Discard unsaved changes?")) return;
-  dirty = false;
   await api("/logout", {});
+  dirty = false;
   location.reload();
 };
 function refresh(selected = cat.value) {
@@ -156,6 +158,7 @@ function render() {
           : "Unavailable",
       ),
     );
+    b.dataset.dish = d.id;
     b.onclick = () => edit(d);
     items.append(b);
   }
@@ -231,6 +234,7 @@ $("up").onclick = () => move(-1);
 $("down").onclick = () => move(1);
 $("rename").onclick = () => {
   const name = prompt("New category name", cat.value)?.trim();
+  if (name && name !== cat.value && cats().includes(name)) return msg(`There is already a category called ${name}. Choose another name.`);
   if (name && !cats().includes(name)) {
     rows
       .filter((d) => d.category === cat.value)
@@ -359,15 +363,30 @@ async function saveDish(mine) {
   dlg.close();
   find.value = "";
   changed(d.category);
+  refocus("dish", d.id);
 }
-$("save").onclick = async () => {
+// The list was drawn again, so put the keyboard back where it was.
+const refocus = (key, id) =>
+  document.querySelector(`[data-${key}="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+// A double tap must not send the menu twice: the second one would look like someone else's change.
+let sendingMenu = false;
+const once = (work) => async () => {
+  if (sendingMenu) return;
+  sendingMenu = true;
+  try {
+    await work();
+  } finally {
+    sendingMenu = false;
+  }
+};
+$("save").onclick = once(async () => {
   const snapshot = JSON.stringify(rows);
   rev = (await api("/save", { rows, rev })).rev;
   dirty = JSON.stringify(rows) !== snapshot;
   refresh();
   msg(dirty ? "More edits to save" : "Draft saved. Preview before publishing.");
-};
-$("publish").onclick = async () => {
+});
+$("publish").onclick = once(async () => {
   if (dirty) return msg("Save and preview your draft first.");
   const unknown = rows.filter((d) =>
     d.variants.length
@@ -393,7 +412,7 @@ $("publish").onclick = async () => {
   published = true;
   refresh();
   msg("Menu published. The QR address is unchanged.");
-};
+});
 $("export").onclick = () => {
   const a = el("a", "");
   a.href = URL.createObjectURL(
@@ -417,7 +436,9 @@ function qr() {
 }
 async function webpPhoto(file) {
   if (file.size > 10000000) throw Error("Select a photo under 10 MB");
-  const bitmap = await createImageBitmap(file);
+  const bitmap = await createImageBitmap(file).catch(() => {
+    throw Error("This photo could not be opened. Choose a JPG or PNG photo.");
+  });
   try {
     const canvas = document.createElement("canvas");
     const scale = Math.min(1, 1100 / Math.max(bitmap.width, bitmap.height));
@@ -471,6 +492,7 @@ function csv(text) {
   return a;
 }
 function sheet(a) {
+  if (!a.length) throw Error("No menu rows found");
   let keys = a.shift().map((k) => String(k).trim().toLowerCase());
   return a
     .filter((r) => r.some((x) => x != null && x !== ""))
@@ -518,12 +540,16 @@ function review(a) {
   $("review").hidden = false;
   msg("Check " + a.length + " rows. The draft has not changed.");
 }
+const unreadable = () => {
+  throw Error("That file could not be read. Check that it opens on this computer, or choose another file.");
+};
 async function ocr(file) {
   return (await api("/ocr", file)).text;
 }
 $("import").onchange = async (e) => {
   const f = e.target.files[0];
   if (!f) return;
+  e.target.value = ""; // So a corrected file with the same name can be chosen again.
   $("review").hidden = $("assisted").hidden = true;
   $("source").replaceChildren();
   $("lines").value = "";
@@ -543,7 +569,8 @@ $("import").onchange = async (e) => {
         document.head.append(s);
       });
     let wb = new window.ExcelJS.Workbook();
-    await wb.xlsx.load(await f.arrayBuffer());
+    await wb.xlsx.load(await f.arrayBuffer()).catch(unreadable);
+    if (!wb.worksheets[0]) unreadable();
     const a = [];
     wb.worksheets[0].eachRow((row) => a.push(row.values.slice(1)));
     return review(sheet(a));
@@ -555,7 +582,7 @@ $("import").onchange = async (e) => {
     const doc = await pdf.getDocument({
       data: await f.arrayBuffer(),
       isEvalSupported: false,
-    }).promise;
+    }).promise.catch(unreadable);
     for (let i = 1; i <= doc.numPages; i++) {
       const page = await doc.getPage(i),
         canvas = el("canvas", ""),
@@ -659,7 +686,9 @@ async function stockRequest(change) {
   $("stockMsg").textContent = change ? "Updating…" : "Loading…";
   try {
     stock = await api("/today", change);
+    const onList = $("stockList").contains(document.activeElement);
     drawStock();
+    if (change && onList) refocus("stock", change.id);
     $("stockMsg").textContent = change
       ? change.name + (change.hide ? " hidden until 4 a.m." : " restored.")
       : "";

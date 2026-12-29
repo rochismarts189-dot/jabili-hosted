@@ -3,7 +3,7 @@ import { handleAPI } from '../worker/backend.js';
 import page from './page.js';
 import { join, spread } from './live.js';
 import { photos } from './photos.js';
-import { ring } from '../worker/alerts.js';
+import { firstToNotice, ring } from '../worker/alerts.js';
 export { Live } from './live.js';
 
 const encoder = new TextEncoder();
@@ -39,6 +39,8 @@ export default {
       const kind = url.pathname === '/order' && answer.status === 201 ? 'order' : url.pathname === '/call' ? 'call' : (await step)?.to === 'Ready' ? 'ready' : '';
       if (kind) ctx.waitUntil(ring(env.DB, kind, url.origin).catch(e => console.error('Alerts failed', e?.message)));
     }
+    const late = Number(answer?.headers.get('X-Late'));
+    if (late) ctx.waitUntil(firstToNotice(env.DB, late).then(first => first && ring(env.DB, 'late', url.origin)).catch(e => console.error('Alerts failed', e?.message)));
     if (!answer && request.headers.get('Accept')?.includes('text/html')) return lost();
     return answer || Response.json({ error: 'Not found' }, { status: 404, headers: { 'X-Content-Type-Options': 'nosniff' } });
   },

@@ -30,7 +30,7 @@ Guests can still order. Nothing has to be switched over:
 
 - Devices with alerts turned on ring for each new order. Tap the notification to open the order.
 - New orders move to the captain's screen, with **Accept order**. The captain tells the kitchen. When the counter page opens again, orders go back to the counter.
-- If the counter page is open but an order waits more than 2 minutes, the captain can accept it too.
+- If the counter page is open but an order waits more than 2 minutes, the captain's device rings and the captain can accept it too.
 - If no staff screen is open and no device has alerts, or nobody accepts for 2 minutes, the guest is asked to show the order to staff.
 
 Phone ordering ends 6 hours after the last staff screen was closed, or at once with **Pause orders**. After pausing, use **Resume orders** to open it again.

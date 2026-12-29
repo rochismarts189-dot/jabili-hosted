@@ -324,6 +324,26 @@ function render() {
   update();
   sync();
 }
+// Draws the menu again without moving what the guest is reading.
+function redraw() {
+  const top = $(".sticky").offsetHeight,
+    held = document.activeElement?.closest?.("#book") && document.activeElement.dataset,
+    reading =
+      scrollY > book.offsetTop
+        ? $$("article .dish")
+            .map((e) => [e.dataset.id, e.getBoundingClientRect().top])
+            .filter(([, y]) => y > top - 40)
+        : [];
+  render();
+  const same = reading.find(([id]) => $(`article .dish[data-id="${CSS.escape(id)}"]`));
+  if (same)
+    scrollBy({
+      top: $(`article .dish[data-id="${CSS.escape(same[0])}"]`).getBoundingClientRect().top - same[1],
+      behavior: "instant",
+    });
+  const key = held && ["add", "less", "id"].find((k) => held[k]);
+  if (key) $(`#book [data-${key}="${CSS.escape(held[key])}"]`)?.focus({ preventScroll: true });
+}
 function sync() {
   $("#jump").classList.toggle("up", scrollY > book.offsetTop);
   const y = $(".sticky").offsetHeight + 18;
@@ -363,7 +383,9 @@ query.oninput = search;
 query.onkeydown = (e) => e.key === "Enter" && !e.isComposing && query.blur();
 $("#prev").onclick = () => nav.scrollBy(-nav.clientWidth * 0.72, 0);
 $("#next").onclick = () => nav.scrollBy(nav.clientWidth * 0.72, 0);
+let viewing = null; // The dish shown in the sheet, if any.
 function show(title, html) {
+  viewing = null;
   if (!dlg.open) focusBefore = document.activeElement;
   panel.innerHTML = '<h2 id="title">' + esc(title) + "</h2>" + html;
   if (!dlg.open) dlg.showModal();
@@ -376,6 +398,7 @@ dlg.onclick = (e) => {
   if (
     e.target === dlg &&
     (e.clientY < dlg.getBoundingClientRect().top ||
+      e.clientY > dlg.getBoundingClientRect().bottom ||
       e.clientX < dlg.getBoundingClientRect().left ||
       e.clientX > dlg.getBoundingClientRect().right)
   )
@@ -429,6 +452,7 @@ ${[telugu ? d.te && d.name : d.te, d.description, d.allergens && "Allergens: " +
 ${opts.length ? opts.map((v, i) => `<label class="line${priced && v.price == null ? " unpriced" : ""}"><input type="radio" name="choice" value="${i}" ${i === first ? "checked" : ""} ${priced && v.price == null ? "disabled" : ""}>${esc(v.name)}<strong>${money(v.price)}</strong></label>`).join("") : "<h3>" + price(d) + "</h3>"}
 ${!d.available ? "<p>Temporarily unavailable</p>" : askOnly(d) ? "<p>Please ask our staff for today’s price and to order this dish.</p>" : '<button class="primary" id="choose"></button>'}`,
   );
+  viewing = d;
   // Small originals are shown at their own size rather than stretched.
   const img = $("#panel .frame img");
   if (img) {
@@ -1030,7 +1054,10 @@ document.addEventListener("click", (e) => {
     orderAgain(historyList.find((t) => String(t.id) === b.dataset.again));
   if (f || b.id === "reset") {
     filter = f || "all";
-    if (!f) query.value = "";
+    if (!f) {
+      query.value = "";
+      $('[data-filter="all"]').focus({ preventScroll: true }); // The button just used goes away.
+    }
     $$("[data-filter]").forEach((x) =>
       x.setAttribute("aria-pressed", x.dataset.filter === filter),
     );
@@ -1064,7 +1091,12 @@ document.addEventListener("click", (e) => {
       cart = cart.filter((c) => c.qty);
     }
     update();
+    const at = dlg.scrollTop;
     selection();
+    if (b.id === "clear") return;
+    // A long order stays where it was, and the keyboard stays on the same button.
+    dlg.scrollTop = at;
+    (more != null ? $(`[data-more="${more}"]`) : $(`[data-minus="${Math.min(minus, cart.length - 1)}"]`) || $("#close")).focus({ preventScroll: true });
   }
 });
 document.addEventListener(
@@ -1101,9 +1133,11 @@ document.addEventListener(
 // While an update is spreading, a phone can briefly get this file with the older page.
 (window.earlyMenu || fetch("/menu" + location.search).then((r) => r.json()))
   .then((data) => {
+    if (!data.rows) throw Error(data.error || "No menu"); // The server answered, but with a problem.
     if (!dlg.showModal) return window.plainMenu(); // Orders need sheets, which this browser cannot open.
     if (data.version && !new URLSearchParams(location.search).has("preview")) {
-      let checkingMenu = false,
+      let removed = [],
+        checkingMenu = false,
         lastCheck = Date.now();
       checkMenu = async () => {
         if (
@@ -1141,34 +1175,46 @@ document.addEventListener(
                     : d.variants.some((v) => v.name === c.option)),
               ),
           );
-          const names = lost
-            .map((c) => rows.find((d) => d.id === c.id)?.name)
-            .join(", ");
+          const names = lost.map((c) => rows.find((d) => d.id === c.id)?.name);
           cart = cart.filter((c) => !lost.includes(c));
+          const listed = JSON.stringify(snapshot()),
+            dish = dlg.open && viewing,
+            told = dlg.open && $("#reviewNew"),
+            index = dlg.open && $("#panel [data-go]"),
+            before = groups.join();
           rows = fresh.rows;
           refs = fresh.references;
           popular = fresh.popular || [];
-          const review = dlg.open;
-          if (review) dlg.close();
-          render();
+          const repriced = JSON.stringify(snapshot()) !== listed,
+            now = dish && rows.find((d) => d.id === dish.id);
+          redraw();
           if (!rows.length)
             book.innerHTML =
               '<p class="empty">Please ask staff about today’s menu.</p>';
-          if (review || lost.length)
+          // A guest whose order and open dish are the same as before is not interrupted.
+          removed = told ? [...removed, ...names] : names;
+          const news = lost.length
+            ? [...new Set(removed)].join(", ") +
+              " removed from your selection because it is unavailable."
+            : dish && !now
+              ? dish.name + " is not available now."
+              : dish && JSON.stringify(now) !== JSON.stringify(dish)
+                ? "The details of " + dish.name + " have changed."
+                : repriced && dlg.open && $("#clear")
+                  ? "Please review the latest menu before sending."
+                  : "";
+          if (news) {
+            const review = cart.length && !dish;
             show(
               "Menu updated",
-              "<p>" +
-                (lost.length
-                  ? esc(names) +
-                    " removed from your selection because it is unavailable."
-                  : "Please review the latest menu before sending.") +
-                "</p><button class='primary' id='reviewNew'>" +
-                (cart.length ? "Review selection" : "Back to menu") +
-                "</button>",
+              `<p>${esc(news)}</p><button class="primary" id="reviewNew">${review ? "Review selection" : "Back to menu"}</button>`,
             );
-          if ($("#reviewNew"))
             $("#reviewNew").onclick = () =>
-              cart.length ? selection() : dlg.close();
+              review ? selection() : dlg.close();
+          } else if (index && groups.join() !== before) $("#index").onclick();
+          else if (index)
+            for (const b of $$("#panel [data-go]"))
+              b.lastChild.textContent = $$("article", sections[b.dataset.go]).length;
         } catch {
         } finally {
           checkingMenu = false;

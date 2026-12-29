@@ -34,10 +34,16 @@
     } catch (e) {}
     if (data && data.rows) return show(data);
     var ask = new XMLHttpRequest();
-    ask.onload = function () {
+    ask.onload = ask.onerror = function () {
+      var answer;
       try {
-        show(JSON.parse(ask.responseText));
+        answer = JSON.parse(ask.responseText);
       } catch (e) {}
+      if (answer && answer.rows) return show(answer);
+      var book = document.getElementById("book");
+      book.innerHTML = "";
+      line(book, "p", "Menu could not load. ").className = "empty";
+      line(book.firstChild, "a", "Try again").href = location.href;
     };
     ask.open("GET", "/menu" + location.search);
     ask.send();

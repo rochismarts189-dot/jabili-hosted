@@ -6,6 +6,9 @@ const commands = document.querySelector("#commands");
 const count = document.querySelector("#count");
 const countNote = document.querySelector("#countNote");
 let links = [];
+// Browsers each word a lost connection differently.
+const plain = (error) =>
+  error instanceof TypeError ? "No internet connection. Check the Wi-Fi and try again." : error.message;
 const pad = (n) => String(n).padStart(2, "0");
 async function draw() {
   commands.hidden = true;
@@ -69,7 +72,7 @@ count.onsubmit = async (e) => {
     countNote.textContent = `${links.length} table codes are ready. Codes you already printed have not changed.`;
   } catch (error) {
     countNote.textContent =
-      error.message || "Could not update the codes. Try again.";
+      plain(error) || "Could not update the codes. Try again.";
   } finally {
     button.disabled = false;
   }
@@ -129,7 +132,7 @@ document.querySelectorAll("[data-pack]").forEach((button) => {
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     } catch (error) {
-      countNote.textContent = error.message;
+      countNote.textContent = plain(error);
     } finally {
       button.disabled = false;
       button.textContent = title;
