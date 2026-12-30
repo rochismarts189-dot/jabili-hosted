@@ -41,15 +41,14 @@ function options(d) {
   );
 }
 function price(d) {
-  const vals = options(d)
-    .map((v) => v.price)
-    .filter((n) => n != null);
+  const priced = options(d).filter((v) => v.price != null),
+    vals = priced.map((v) => v.price);
   if (!vals.length)
     return d.description?.includes("Seasonal") ? "Seasonal" : money(d.price);
   const min = Math.min(...vals),
     max = Math.max(...vals);
   return min === max
-    ? (vals.length < options(d).length ? "Full " : "") + money(min)
+    ? (priced.length === 1 && options(d).length > 1 ? esc(priced[0].name) + " " : "") + money(min)
     : money(min) + " – " + money(max);
 }
 const short = (s) =>
@@ -521,6 +520,11 @@ function visit() {
     return { orders: [], pending: null };
   }
 }
+// A tab kept open since yesterday, or opened again by the phone, starts fresh.
+function forgetOld() {
+  historyList = historyList.filter((t) => recent(t.sent || t.placed));
+  if (pending && !sending && !recent(pending.at)) pending = null;
+}
 const withOrders = (mine, others) =>
   [...mine, ...others.filter((o) => !mine.some((t) => t.receipt === o.receipt))].sort((a, b) => b.id - a.id);
 function remember(gone) {
@@ -568,6 +572,7 @@ function restore(data) {
     const last = seat ? visit() : { orders: [] };
     historyList = withOrders(Array.isArray(saved.historyList) ? saved.historyList : [], last.orders);
     pending = (before ? saved.pending : last.pending) || null;
+    forgetOld();
   } catch {}
   if (seat) {
     document.body.classList.add("dining");
@@ -581,7 +586,10 @@ function restore(data) {
     // Changes arrive at once. The timer is for when the connection is down.
     link = live("guest", (what) => {
       const [news, table] = what.split(":");
-      if (news !== "menu" && (!table || +table === seat)) poll();
+      if (news !== "menu" && (!table || +table === seat)) {
+        recheck = true;
+        poll();
+      }
       if (news !== "orders") checkMenu();
     });
     poll();
@@ -973,6 +981,7 @@ $("#callStaff").onclick = serviceSheet;
 
 let checking = false,
   pollAgain = false,
+  recheck = false, // Something changed at this table: staff may have put a served order back.
   checkMenu = () => {},
   link;
 async function poll() {
@@ -980,11 +989,14 @@ async function poll() {
   if (document.hidden) return;
   checking = true;
   pollAgain = false;
+  const corrected = (t) => t.state === "Served" && recheck && Date.now() - t.changed < 31 * 60000,
+    asked = historyList.filter((t) => activeTicket(t) || corrected(t));
+  recheck = false;
   try {
     if (calls.some((c) => !c.done) || justAnswered()) await askStaff("/calls");
     else drawCalls();
     await Promise.all(
-      historyList.filter(activeTicket).map(async (t) => {
+      asked.map(async (t) => {
         const fresh = await post("/track", { token, receipt: t.receipt }).catch((e) => {
           if (e.code !== 404) throw e;
         });
@@ -1000,7 +1012,7 @@ async function poll() {
         t.now = fresh.now;
         if (unanswered(t) !== before) drawHistory();
         if (fresh.state !== t.state) {
-          Object.assign(t, fresh);
+          Object.assign(t, fresh, { changed: Date.now() });
           remember();
           drawHistory();
           moments.play(t);
@@ -1020,7 +1032,17 @@ async function poll() {
   }
 }
 // Nothing is checked while the phone is locked, so look as soon as the guest is back.
-document.addEventListener("visibilitychange", () => seat && !document.hidden && poll());
+document.addEventListener("visibilitychange", () => {
+  if (!seat || document.hidden) return;
+  const before = historyList.length + !!pending;
+  forgetOld();
+  if (historyList.length + !!pending !== before) {
+    update();
+    statusBar();
+    drawHistory();
+  }
+  poll();
+});
 $("#lang").onclick = () => {
   telugu = !telugu;
   try {

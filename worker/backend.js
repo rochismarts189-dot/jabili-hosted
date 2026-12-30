@@ -22,8 +22,10 @@ const visitor = ip => {
 const photoType = name => name.endsWith('.jpg') ? 'image/jpeg' : 'image/webp';
 const transitions = { New: ['Preparing', 'Declined'], Preparing: ['Ready', 'Declined'], Ready: ['Served'], Served: ['Ready'], Declined: [] }; // Served can be put back for half an hour, after a wrong tap.
 const routes = new Set(['/healthz','/session','/login','/logins','/logout','/menu','/changes','/order','/track','/call','/calls','/attend','/settle','/queue','/intake','/advance','/today','/seats','/links','/alerts','/draft','/save','/publish','/upload','/ocr','/qr.svg','/qr.png','/tables.zip']);
-// A sign-in lasts from opening to closing time, so the counter is never signed out in the middle of dinner.
-const workday = 16 * 3600;
+// A sign-in lasts from opening to closing time. A counter or captain device that is in use stays signed in, so it never
+// stops in the middle of lunch because someone signed in late the evening before. The manager can sign those devices out.
+const workday = 16 * 3600, renewal = 2 * 3600000;
+const signedInCookie = id => `jabili=${id}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${workday}`;
 // A screen counts as open while it keeps asking for orders. Ordering stays open for hours after that,
 // because alerts, the captain and the guest's own page cover for a closed counter.
 const present = 45000, serviceHours = 6 * 3600000, patience = 120000;
@@ -109,8 +111,15 @@ export async function handleAPI(request, env) {
     const pass = [token ? await hash(token) : '', Date.now()];
     // These two check the sign-in as part of their own work, below.
     const board = path === '/queue' || path === '/advance';
-    const session = token && !board ? await first('SELECT role FROM sessions WHERE token=? AND expires>?', ...pass) : null;
+    const session = token && !board ? await first('SELECT role,expires FROM sessions WHERE token=? AND expires>?', ...pass) : null;
     const role = session?.role || null, staff = !!role, manager = role === 'manager';
+    // At most one write every two hours for each device.
+    const stay = async ({ role, expires }, headers = {}) => {
+      const until = Date.now() + workday * 1000;
+      if (role === 'manager' || expires > until - renewal) return headers;
+      const kept = await run('UPDATE sessions SET expires=? WHERE token=?', until, pass[0]).catch(() => null);
+      return kept?.meta.changes ? { ...headers, 'Set-Cookie': signedInCookie(token) } : headers;
+    };
     if (!post && path === '/session') return send({ role });
     // The manager's password is a host secret. The manager sets the counter and captain passwords, kept here only as keyed hashes.
     const minimum = env.DEMO_MODE === 'true' ? 8 : 16;
@@ -137,7 +146,7 @@ export async function handleAPI(request, env) {
       if (!signedRole) return send({ error: 'Incorrect password' }, 401);
       const id = random();
       await db.batch([db.prepare('DELETE FROM login_attempts WHERE source=? OR started<?').bind(source,now-60000),db.prepare('DELETE FROM sessions WHERE expires<?').bind(now),db.prepare('INSERT INTO sessions(token,role,expires) VALUES(?,?,?)').bind(await hash(id), signedRole, now+workday*1000)]);
-      const welcome = send({ ok: true, role: signedRole },200,{ 'Set-Cookie': `jabili=${id}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${workday}` });
+      const welcome = send({ ok: true, role: signedRole },200,{ 'Set-Cookie': signedInCookie(id) });
       const mine = known ? device : random(16), signature = await seal('device', mine, '').catch(() => null);
       if (signature) welcome.headers.append('Set-Cookie', `jabili_device=${mine}.${signature}; Path=/login; HttpOnly; Secure; SameSite=Strict; Max-Age=31536000`);
       return welcome;
@@ -248,7 +257,7 @@ export async function handleAPI(request, env) {
       return object ? new Response(object.body,{headers:{'Content-Type':photoType(path),'Cache-Control':'public,max-age=2592000,immutable','X-Content-Type-Options':'nosniff'}}) : send({error:'Image not found'},404);
     }
     // The staff board checks the sign-in and does its work in the same trip. Nothing changes unless the sign-in is valid.
-    const signedIn = 'EXISTS(SELECT 1 FROM sessions WHERE token=? AND expires>?', cashier = " AND role IN ('manager','counter'))", who = sql('SELECT role FROM sessions WHERE token=? AND expires>?', ...pass);
+    const signedIn = 'EXISTS(SELECT 1 FROM sessions WHERE token=? AND expires>?', cashier = " AND role IN ('manager','counter'))", who = sql('SELECT role,expires FROM sessions WHERE token=? AND expires>?', ...pass);
     if(!post && path==='/queue' && token) {
       // Any staff screen opens ordering for the day. The counter's presence decides whether the captain has to accept orders.
       const now=Date.now(), watching=url.searchParams.get('view')!=='captain';
@@ -261,7 +270,7 @@ export async function handleAPI(request, env) {
       let [[[valid],,,tickets,[service]],calls]=await Promise.all([read(),all('SELECT seat,kind,placed FROM calls WHERE done IS NULL AND placed>? ORDER BY placed',now-3*3600000).catch(()=>[])]);
       if(!valid) return send({error:'Sign in to continue'},401);
       if(!service) { await prepare(); [,,,tickets,[service]]=await read(); }
-      return send({role:valid.role,open:isOpen(service),counter:service.last_kitchen>now-present,seats:service.seats ?? 10,tickets:tickets.map(t=>({...cleanTicket(t),paid:!!t.paid})),calls,now},200,overdue(tickets,now));
+      return send({role:valid.role,open:isOpen(service),counter:service.last_kitchen>now-present,seats:service.seats ?? 10,tickets:tickets.map(t=>({...cleanTicket(t),paid:!!t.paid})),calls,now},200,await stay(valid,overdue(tickets,now)));
     }
     if(post && path==='/advance' && token) {
       const b=await json(); if(!Number.isSafeInteger(b.id)||!Object.hasOwn(transitions,b.from)||!transitions[b.from].includes(b.to)) fail('Invalid action');
@@ -289,7 +298,7 @@ export async function handleAPI(request, env) {
       if(fresh.length) lines.push('New order · Table '+tables(fresh));
       if(ready.length) lines.push('Ready to serve · Table '+tables(ready));
       for(const [kind,text] of [['Waiter','Needs a waiter'],['Bill','Wants the bill']]) { const asking=calls.filter(c=>c.kind===kind); if(asking.length) lines.push(text+' · Table '+tables(asking)); }
-      return send({lines,home:role==='captain'?'/captain':'/counter'});
+      return send({lines,home:role==='captain'?'/captain':'/counter'},200,await stay(session));
     }
     if(post && path==='/intake') { if(role==='captain') return send({error:'Ask the counter to pause orders.'},403); const b=await json(); if(typeof b.open!=='boolean') fail('Invalid action'); await run('UPDATE service SET open=? WHERE id=1',Number(b.open)); return send({open:isOpen(await getService())}); }
     if(post && path==='/attend') {

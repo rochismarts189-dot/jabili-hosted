@@ -239,6 +239,17 @@ sqlite.prepare('UPDATE tickets SET updated=? WHERE id=?').run(Date.now()-31*6000
 // Unanswered orders cannot pile up without end.
 for(let i=0;i<20;i++) sqlite.prepare("INSERT INTO tickets(seat,proof,stamp,items,total,note,state,placed,updated) VALUES(25,?,'x','[]',1,'','New',?,?)").run('fake'+i,Date.now()-3600000,Date.now());
 assert.equal((await call('/order',{...order,token:token25,receipt:'7'.repeat(48)})).r.status,429); sqlite.prepare("DELETE FROM tickets WHERE proof LIKE 'fake%'").run();
+// A device in use stays signed in. One that signed in late last night must not stop in the middle of lunch.
+const ends=role=>sqlite.prepare('SELECT expires FROM sessions WHERE role=?').get(role).expires-Date.now(), hour=3600000;
+assert.equal((await call('/queue',undefined,counter)).r.headers.get('set-cookie'),null,'A fresh sign-in is not written again');
+sqlite.prepare('UPDATE sessions SET expires=?').run(Date.now()+hour);
+for(const [path,cookie,role] of [['/queue',counter,'counter'],['/alerts',captain,'captain']]) {
+  const kept=await call(path,undefined,cookie); assert.ok(kept.r.headers.get('set-cookie').startsWith(cookie+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=57600')); assert.ok(ends(role)>15.9*hour);
+}
+assert.equal((await call('/queue',undefined,manager)).r.headers.get('set-cookie'),null,'Nobody can sign a lost manager device out, so that sign-in always ends');
+sqlite.prepare("UPDATE sessions SET expires=? WHERE role='counter'").run(Date.now()-1);
+const over=await call('/queue',undefined,counter); assert.equal(over.r.status,401,'An ended sign-in cannot renew itself'); assert.equal(over.r.headers.get('set-cookie'),null);
+sqlite.prepare('UPDATE sessions SET expires=?').run(Date.now()+16*hour);
 // A new password, a sign-out or switching a login off takes effect on every device at once.
 await call('/logins',{role:'captain',action:'signout'},manager); assert.equal((await call('/queue',undefined,captain)).r.status,401);
 const again=await login(captainPassword); assert.equal(again.role,'captain');

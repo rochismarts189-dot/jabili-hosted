@@ -500,7 +500,8 @@ function sheet(a) {
 }
 function normalize(a, taken = []) {
   if (!Array.isArray(a) || !a.length) throw Error("No menu rows found");
-  const ids = new Set(taken);
+  const ids = new Set(taken),
+    kinds = { v: "v", veg: "v", n: "n", "non-veg": "n", nonveg: "n", m: "m", mixed: "m", u: "u", "": "u" };
   return a.map((raw) => {
     const d = {
       ...blank(),
@@ -509,14 +510,14 @@ function normalize(a, taken = []) {
       name: String(raw?.name ?? "").trim(),
     };
     // Adding a menu that was exported from here must not repeat its dish numbers.
-    if (!d.id || ids.has(d.id)) d.id = crypto.randomUUID();
+    d.id = String(d.id ?? "");
+    if (!/^[\w-]{1,120}$/.test(d.id) || ids.has(d.id)) d.id = crypto.randomUUID();
     ids.add(d.id);
     if (!d.category || !d.name)
       throw Error("Every row needs a category and name");
-    d.type =
-      { veg: "v", "non-veg": "n", mixed: "m" }[String(d.type ?? "").toLowerCase()] ||
-      d.type ||
-      "u";
+    d.type = kinds[String(d.type ?? "").trim().toLowerCase()] || d.type;
+    for (const k of ["sub", "te", "description", "spice", "allergens"]) if (d[k] !== undefined) d[k] = String(d[k] ?? "").trim();
+    if (d.available == null || d.available === "") d.available = true; // An empty cell is not a "no".
     d.price =
       d.price == null || d.price === ""
         ? null
@@ -536,10 +537,24 @@ function normalize(a, taken = []) {
   });
 }
 function review(a) {
+  if (!Array.isArray(a) || !a.length) throw Error("No menu rows found");
   $("data").value = JSON.stringify(a, null, 2);
   $("review").hidden = false;
   msg("Check " + a.length + " rows. The draft has not changed.");
 }
+// Excel keeps styled, linked and calculated cells as objects.
+const cell = (v) =>
+  v == null || v.error
+    ? ""
+    : v.richText
+      ? v.richText.map((part) => part.text).join("")
+      : v.result !== undefined
+        ? cell(v.result)
+        : v.text !== undefined
+          ? cell(v.text)
+          : v.formula || v.sharedFormula
+            ? ""
+            : v;
 const unreadable = () => {
   throw Error("That file could not be read. Check that it opens on this computer, or choose another file.");
 };
@@ -572,7 +587,7 @@ $("import").onchange = async (e) => {
     await wb.xlsx.load(await f.arrayBuffer()).catch(unreadable);
     if (!wb.worksheets[0]) unreadable();
     const a = [];
-    wb.worksheets[0].eachRow((row) => a.push(row.values.slice(1)));
+    wb.worksheets[0].eachRow((row) => a.push(Array.from(row.values.slice(1), cell)));
     return review(sheet(a));
   }
   $("assisted").hidden = false;

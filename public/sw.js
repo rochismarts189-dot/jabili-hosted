@@ -55,13 +55,13 @@ addEventListener("message", (event) => {
     event.waitUntil(fetch(url).then((r) => save(url, r)).catch(() => {}));
 });
 
-// Staff alerts. The push is empty; the device asks the restaurant what is new.
+// Staff alerts. The push is empty; the device asks the restaurant what is new, but rings even if no answer comes.
 addEventListener("push", (event) =>
   event.waitUntil(
     (async () => {
       let news = {};
       try {
-        const r = await fetch("/alerts", { cache: "no-store" });
+        const r = await fetch("/alerts", { cache: "no-store", signal: AbortSignal.timeout(6000) });
         if (r.ok) news = await r.json();
       } catch {}
       const lines = news.lines || [];

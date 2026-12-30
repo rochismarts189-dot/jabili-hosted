@@ -28,6 +28,7 @@ async function draw() {
 }
 async function start() {
   const r = await fetch("/links");
+  if (r.status >= 500) throw Error();
   if (!r.ok) {
     message.innerHTML =
       '<a href="/admin">Sign in as manager</a> and return to Table codes.';

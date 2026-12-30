@@ -15,7 +15,7 @@ QR table ordering for Jabili Restaurant, Srikakulam. Guests scan the code on the
 
 ## Every day
 
-1. Open `/counter` or `/captain` and sign in. That opens phone ordering for the day. Sign-in lasts 16 hours.
+1. Open `/counter` or `/captain` and sign in. That opens phone ordering for the day. A counter or captain device stays signed in while it is in use, and for 16 hours after that. A manager sign-in lasts 16 hours.
 2. The first time on each device, tap **Turn on alerts** and allow notifications. New orders then ring even when the page is closed. See **If the counter page is closed** below.
 3. For each new order, tap **Accept order** and tell the kitchen.
 4. The counter or the captain taps **Mark ready** when the food is cooked and **Mark served** when it reaches the table.
