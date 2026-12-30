@@ -29,19 +29,47 @@ const blank = () => ({
   featured: false,
 });
 async function api(url, data) {
-  let r = await fetch(
-    url,
-    data === undefined
-      ? {}
-      : {
-          method: "POST",
-          headers: { "X-Menu": "1" },
-          body: data instanceof Blob ? data : JSON.stringify(data),
-        },
-  );
-  const value = await r.json().catch(() => ({ error: "The server did not answer properly. Please try again." }));
-  if (!r.ok || value.error) throw Error(value.error || "Could not complete request");
-  return value;
+  // On a stuck connection the manager must hear about it. Photos may take longer.
+  const stop = new AbortController(),
+    timer = setTimeout(() => stop.abort(), data instanceof Blob ? 90000 : 25000);
+  try {
+    const r = await fetch(
+      url,
+      data === undefined
+        ? { signal: stop.signal }
+        : {
+            method: "POST",
+            headers: { "X-Menu": "1" },
+            body: data instanceof Blob ? data : JSON.stringify(data),
+            signal: stop.signal,
+          },
+    );
+    const value = await r.json().catch(() => ({ error: "The server did not answer properly. Please try again." }));
+    if (!r.ok || value.error) throw Error(value.error || "Could not complete request");
+    return value;
+  } catch (e) {
+    throw e?.name === "AbortError" ? Error("No answer from the server. Check the internet and try again.") : e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+// The menu texts this page loaded or sent. When an answer got lost, the server may already have our own change.
+let known = [];
+async function sendMenu(path, more) {
+  const send = async () => (rev = (await api(path, { rows, rev, ...more })).rev),
+    ours = known,
+    text = JSON.stringify(rows);
+  known = [...ours, text];
+  try {
+    await send();
+  } catch (e) {
+    if (!/^Draft changed elsewhere/.test(e.message)) throw e;
+    const now = await api("/draft");
+    if (!ours.includes(JSON.stringify(now.rows))) throw e; // Really someone else's change.
+    rev = now.rev;
+    await send();
+  }
+  known = [text];
 }
 // Every failure ends up here, in plain words.
 function problem(error) {
@@ -71,6 +99,7 @@ window.onbeforeunload = (e) => {
 async function load() {
   try {
     ({ rows, rev, origin, links, local, published } = await api("/draft"));
+    known = [JSON.stringify(rows)];
     $("studio").hidden = $("out").hidden = false;
     $("signin").hidden = true;
     $("warning").textContent = local
@@ -347,6 +376,8 @@ async function saveDish(mine) {
         type: type || d.type,
       };
     });
+  if (d.type === "m" && !d.variants.length) throw Error("A mixed dish needs its choices, one per line. For example: Veg | 200 | v");
+  if (new Set(d.variants.map((v) => v.name)).size < d.variants.length) throw Error("Two choices have the same name.");
   if ($("remove").checked) delete d.image;
   if ($("photo").files.length) {
     $("err").textContent = "Uploading the photo…";
@@ -381,7 +412,8 @@ const once = (work) => async () => {
 };
 $("save").onclick = once(async () => {
   const snapshot = JSON.stringify(rows);
-  rev = (await api("/save", { rows, rev })).rev;
+  msg("Saving…");
+  await sendMenu("/save");
   dirty = JSON.stringify(rows) !== snapshot;
   refresh();
   msg(dirty ? "More edits to save" : "Draft saved. Preview before publishing.");
@@ -408,7 +440,8 @@ $("publish").onclick = once(async () => {
     )
   )
     return;
-  rev = (await api("/publish", { rows, rev, confirmed: true })).rev;
+  msg("Publishing…");
+  await sendMenu("/publish", { confirmed: true });
   published = true;
   refresh();
   msg("Menu published. The QR address is unchanged.");

@@ -267,3 +267,11 @@ dialog::backdrop { background: #06170fd9; }
 .plain h2 { margin: 26px 0 6px; color: var(--cream); }
 .plainDish { margin: 0; padding: 11px 0; border-bottom: 1px solid rgba(255, 255, 255, .16); color: var(--cream); }
 .plainDish b { display: block; font-weight: 600; }
+
+/* A phone held sideways is short: search and table status share one row, so more dishes stay in view. */
+@media (max-height: 480px) and (min-width: 640px) {
+  .sticky { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+  .sticky .wine { grid-column: 1 / -1; }
+  .sticky .tools { order: 1; width: auto; height: auto; min-width: 0; margin: 0; padding: 6px 14px; }
+  .sticky #serviceStrip { order: 2; min-width: 0; margin: 0; }
+}

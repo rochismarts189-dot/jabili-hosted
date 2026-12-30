@@ -63,6 +63,7 @@ async function api(path, data) {
     if (!r.ok || result.error) throw Error(result.error || "Check connection");
     return result;
   } catch (e) {
+    if (e.name === "AbortError") throw Object.assign(Error("No answer from the server. Check the internet and try again."), { name: e.name });
     // Browsers each word a lost connection differently.
     throw e instanceof TypeError ? Error("No internet connection. Check the Wi-Fi and try again.") : e;
   } finally {

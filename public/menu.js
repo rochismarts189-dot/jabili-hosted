@@ -200,14 +200,38 @@ const fold = (s) =>
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .replace(/(\p{L})\1+/gu, "$1")
     .trim();
+// Written without double letters, the way fold() leaves them.
+const cold = ["mocktail", "milkshake"];
 const synonyms = {
-  shrimp: "prawn",
-  shrimps: "prawn",
-  fries: "fry",
-  szechuan: "schezwan",
-  sichuan: "schezwan",
-  parota: "paratha",
-  porota: "paratha",
+  shrimp: ["prawn"],
+  shrimps: ["prawn"],
+  chepa: ["fish"],
+  chepala: ["fish"],
+  fries: ["fry"],
+  curies: ["cury"],
+  szechuan: ["schezwan"],
+  szechwan: ["schezwan"],
+  sezwan: ["schezwan"],
+  sichuan: ["schezwan"],
+  parota: ["paratha"],
+  porota: ["paratha"],
+  dhal: ["dal"],
+  perugu: ["curd"],
+  zera: ["jera"],
+  pilaf: ["pulao"],
+  kabob: ["kebab"],
+  kabobs: ["kebab"],
+  kababs: ["kebab"],
+  vegetarian: ["veg"],
+  starter: ["apetizer"],
+  starters: ["apetizer"],
+  snack: ["apetizer"],
+  snacks: ["apetizer"],
+  swets: ["desert"],
+  drink: cold,
+  drinks: cold,
+  col: cold, // "Cool drinks"
+  juice: cold,
 };
 // Fewest edits (including swapped letters) turning q into the start of word.
 function slips(q, word) {
@@ -251,9 +275,10 @@ function find(list, term) {
   const vocabulary = [...new Set(index.flatMap((words) => [...words]))];
   let close = false;
   const hits = wanted.map((typed) => {
-    const w = synonyms[typed] || typed;
-    const exact = vocabulary.filter(
-      (v) => v.startsWith(w) || (w.length > 3 && v.includes(w)),
+    const meant = Object.hasOwn(synonyms, typed) ? synonyms[typed] : [typed],
+      w = meant[0];
+    const exact = vocabulary.filter((v) =>
+      meant.some((w) => v.startsWith(w) || (w.length > 3 && v.includes(w))),
     );
     if (exact.length || w.length < 5) return exact;
     const similar = vocabulary.filter(
@@ -262,11 +287,15 @@ function find(list, term) {
     if (similar.length) close = true;
     return similar;
   });
+  const matches = list.filter((_, i) =>
+    hits.every((words) => words.some((w) => index[i].has(w))),
+  );
+  if (matches.length) return { matches, close };
+  // "Babycorn" for Baby Corn, "kit kat" for Kitkat.
+  const joined = wanted.join("");
   return {
-    matches: list.filter((_, i) =>
-      hits.every((words) => words.some((w) => index[i].has(w))),
-    ),
-    close,
+    matches: joined.length < 5 ? [] : list.filter((d) => fold(d.name).replaceAll(" ", "").includes(joined)),
+    close: false,
   };
 }
 
@@ -359,6 +388,14 @@ function sync() {
   nav.scrollLeft = tab.offsetLeft - (nav.clientWidth - tab.offsetWidth) / 2;
 }
 addEventListener("scroll", sync, { passive: true });
+// Turning the phone changes the size of the category names, so the highlight is placed again.
+let wide = innerWidth;
+addEventListener("resize", () => {
+  if (wide === innerWidth) return;
+  wide = innerWidth;
+  active = -1;
+  sync();
+});
 function jump(i) {
   if (dlg.open) dlg.close();
   if (sections[i])

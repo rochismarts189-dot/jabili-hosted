@@ -67,13 +67,14 @@ function validate(rows) {
   const ids = new Set();
   for (const d of rows) {
     check(d && str(d.id) && /^[\w-]+$/.test(d.id) && !ids.has(d.id), 'unique ID'); ids.add(d.id);
-    check(str(d.category) && str(d.name) && amount(d.price) && ['v','n','m','u'].includes(d.type), d.name || 'dish');
-    for (const k of ['te','description','sub','spice','allergens']) check(d[k] === undefined || (typeof d[k] === 'string' && d[k].length <= 800), k);
-    check(!d.image || /^\/media\/[a-f0-9-]{36}\.(webp|jpg)$/.test(d.image), 'photo');
-    check(typeof d.available === 'boolean' && typeof d.featured === 'boolean' && Array.isArray(d.variants) && d.variants.length <= 60, 'flags or options');
+    const dish = String(d.name || 'a dish without a name').slice(0, 60);
+    check(str(d.category) && str(d.name) && amount(d.price) && ['v','n','m','u'].includes(d.type), 'the name, category, price and food type of ' + dish);
+    for (const [k, label] of Object.entries({ te: 'Telugu name', description: 'description', sub: 'group', spice: 'spice level', allergens: 'allergens' })) check(d[k] === undefined || (typeof d[k] === 'string' && d[k].length <= 800), `the ${label} of ${dish}`);
+    check(!d.image || /^\/media\/[a-f0-9-]{36}\.(webp|jpg)$/.test(d.image), 'the photo of ' + dish);
+    check(typeof d.available === 'boolean' && typeof d.featured === 'boolean' && Array.isArray(d.variants) && d.variants.length <= 60, 'the choices of ' + dish);
     const names = new Set();
-    for (const v of d.variants) { check(v && str(v.name) && !names.has(v.name) && amount(v.price) && ['v','n','u'].includes(v.type), 'options for ' + d.name); names.add(v.name); }
-    if (d.type === 'm') check(d.variants.length, 'mixed options');
+    for (const v of d.variants) { check(v && str(v.name) && !names.has(v.name) && amount(v.price) && ['v','n','u'].includes(v.type), 'the choices of ' + dish + '. Each needs its own name, a price and a food type'); names.add(v.name); }
+    if (d.type === 'm') check(d.variants.length, dish + '. A mixed dish needs its choices');
   }
   return rows;
 }
@@ -137,12 +138,12 @@ export async function handleAPI(request, env) {
       const source = await hash(known ? 'device/' + device : visitor(request.headers.get('CF-Connecting-IP') || request.headers.get('X-Real-IP') || 'unknown'));
       const now = Date.now(), attempt = await first('SELECT count,started FROM login_attempts WHERE source=?', source);
       if (attempt && attempt.started > now - 60000 && attempt.count >= 8) return send({ error: 'Try again in one minute' }, 429);
-      const password = String((await json()).password || '');
+      const password = String((await json()).password || '').trim(); // Phone keyboards like to add a space.
       // Counted before looking, so many guesses sent at the same moment are not all looked at.
       const guess = await first('INSERT INTO login_attempts(source,count,started) VALUES(?,1,?) ON CONFLICT(source) DO UPDATE SET count=CASE WHEN started>? THEN count+1 ELSE 1 END,started=CASE WHEN started>? THEN started ELSE excluded.started END RETURNING count', source, now, now-60000, now-60000);
       if (guess.count > 8) return send({ error: 'Try again in one minute' }, 429);
       // The manager can always sign in, even before the staff logins have been set up.
-      const signedRole = await hash(password) === await hash(env.ADMIN_PASSWORD) ? 'manager' : await matching(password, await all('SELECT role,salt,secret FROM staff_logins').catch(() => []));
+      const signedRole = await hash(password) === await hash(env.ADMIN_PASSWORD.trim()) ? 'manager' : await matching(password, await all('SELECT role,salt,secret FROM staff_logins').catch(() => []));
       if (!signedRole) return send({ error: 'Incorrect password' }, 401);
       const id = random();
       await db.batch([db.prepare('DELETE FROM login_attempts WHERE source=? OR started<?').bind(source,now-60000),db.prepare('DELETE FROM sessions WHERE expires<?').bind(now),db.prepare('INSERT INTO sessions(token,role,expires) VALUES(?,?,?)').bind(await hash(id), signedRole, now+workday*1000)]);
@@ -211,7 +212,8 @@ export async function handleAPI(request, env) {
       if(existing) return existing.stamp===stamp ? send(answer(existing)) : send({error:'Order already sent. Check its status.'},409);
       if(!isOpen(service)) return send({error:'Ordering is paused. Please speak to staff.'},409);
       if(!menu.live) return send({error:'Menu not yet published.'},409);
-      if(!Array.isArray(b.items)||!b.items.length||b.items.length>50||typeof b.note!=='string'||b.note.length>180) return send({error:'Check quantities and note.'},400);
+      if(b.items?.length>50) return send({error:'Up to 50 different dishes per order. Send the rest as a second order.'},400);
+      if(!Array.isArray(b.items)||!b.items.length||typeof b.note!=='string'||b.note.length>180) return send({error:'Check quantities and note.'},400);
       const rows=visible(menu,off),items=[],seen=new Set(); let total=0,units=0;
       for(const item of b.items) {
         const d=rows.find(d=>d.id===item?.id), key=JSON.stringify([item?.id,item?.option]);
@@ -319,9 +321,9 @@ export async function handleAPI(request, env) {
         const b=await json(); if(!['counter','captain'].includes(b.role)) fail('Choose counter or captain');
         const drop=sql('DELETE FROM sessions WHERE role=?',b.role);
         if(b.action==='set') {
-          const password=typeof b.password==='string'?b.password:'', other=await all('SELECT role,salt,secret FROM staff_logins WHERE role<>?',b.role);
+          const password=typeof b.password==='string'?b.password.trim():'', other=await all('SELECT role,salt,secret FROM staff_logins WHERE role<>?',b.role);
           if(password.length<minimum||password.length>200) fail(`Use at least ${minimum} characters`);
-          if(password===env.ADMIN_PASSWORD||await matching(password,other)) fail('Use a different password for each login');
+          if(password===env.ADMIN_PASSWORD.trim()||await matching(password,other)) fail('Use a different password for each login');
           const salt=random(16);
           // A new password also signs out every device that used the old one.
           await db.batch([sql('INSERT INTO staff_logins(role,salt,secret,changed) VALUES(?,?,?,?) ON CONFLICT(role) DO UPDATE SET salt=excluded.salt,secret=excluded.secret,changed=excluded.changed',b.role,salt,await seal(b.role,salt,password),Date.now()),drop]);

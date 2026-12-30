@@ -239,11 +239,15 @@ sqlite.prepare('UPDATE tickets SET updated=? WHERE id=?').run(Date.now()-31*6000
 // Unanswered orders cannot pile up without end.
 for(let i=0;i<20;i++) sqlite.prepare("INSERT INTO tickets(seat,proof,stamp,items,total,note,state,placed,updated) VALUES(25,?,'x','[]',1,'','New',?,?)").run('fake'+i,Date.now()-3600000,Date.now());
 assert.equal((await call('/order',{...order,token:token25,receipt:'7'.repeat(48)})).r.status,429); sqlite.prepare("DELETE FROM tickets WHERE proof LIKE 'fake%'").run();
+// Phone keyboards add a space after a word. A wrong dish is named, so the manager can find it.
+await call('/logins',{role:'captain',action:'set',password:captainPassword+' '},manager); const spaced=await login(' '+captainPassword); assert.equal(spaced.role,'captain'); const captainAgain=spaced.cookie;
+{ const now=(await call('/draft',undefined,manager)).data, wrong=change=>{const rows=structuredClone(now.rows);Object.assign(rows[3],change);return call('/save',{rows,rev:now.rev},manager);};
+  for(const change of [{type:'m',variants:[]},{te:5},{price:-1},{image:'x'},{variants:[{name:'A',price:1,type:'v'},{name:'A',price:2,type:'v'}]}]) { const r=await wrong(change); assert.equal(r.r.status,400); assert.ok(r.data.error.includes(now.rows[3].name),r.data.error); } }
 // A device in use stays signed in. One that signed in late last night must not stop in the middle of lunch.
 const ends=role=>sqlite.prepare('SELECT expires FROM sessions WHERE role=?').get(role).expires-Date.now(), hour=3600000;
 assert.equal((await call('/queue',undefined,counter)).r.headers.get('set-cookie'),null,'A fresh sign-in is not written again');
 sqlite.prepare('UPDATE sessions SET expires=?').run(Date.now()+hour);
-for(const [path,cookie,role] of [['/queue',counter,'counter'],['/alerts',captain,'captain']]) {
+for(const [path,cookie,role] of [['/queue',counter,'counter'],['/alerts',captainAgain,'captain']]) {
   const kept=await call(path,undefined,cookie); assert.ok(kept.r.headers.get('set-cookie').startsWith(cookie+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=57600')); assert.ok(ends(role)>15.9*hour);
 }
 assert.equal((await call('/queue',undefined,manager)).r.headers.get('set-cookie'),null,'Nobody can sign a lost manager device out, so that sign-in always ends');
